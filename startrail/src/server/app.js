@@ -79,6 +79,14 @@ export function createApp(runtime) {
   const service = runtime.service || createService(runtime);
   return http.createServer(async (req, res) => {
     try {
+      if (runtime.localOrigin) {
+        const origin = runtime.localOrigin();
+        if (`http://${req.headers.host}` !== origin
+          || (req.headers.origin && req.headers.origin !== origin)
+          || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) {
+          return json(res, 403, { error: '桌面应用仅接受本机工作台的请求' });
+        }
+      }
       const url = new URL(req.url, 'http://127.0.0.1');
       const { pathname } = url;
       if (req.method === 'GET' && STATIC[pathname]) {

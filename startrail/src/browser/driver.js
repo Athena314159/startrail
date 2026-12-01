@@ -20,6 +20,7 @@ export const playwrightDriver = {
     }
     const context = await chromium.launchPersistentContext(profileDir, {
       headless,
+      channel: process.env.STARTRAIL_BROWSER_CHANNEL,
       viewport: { width: 1360, height: 900 },
       locale: 'zh-CN',
     });

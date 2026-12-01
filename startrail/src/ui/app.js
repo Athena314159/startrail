@@ -101,20 +101,28 @@ function setMode(mode) {
   for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
   $('trackRow').hidden = mode !== 'study';
   $('workResource').hidden = mode !== 'work';
-  $('directionLabel').textContent = mode === 'work' ? '调研方向：热点' : '学习模式';
+  $('directionLabel').hidden = mode !== 'work';
+  $('topic').placeholder = mode === 'work'
+    ? '例如：最近三个月的社媒拼图排版趋势'
+    : '例如：拿破仑加冕礼服中的高腰版型';
   renderParams();
 }
 
 function setEngine(engine) {
   state.engine = engine === 'rules' ? 'rules' : 'model';
   for (const button of document.querySelectorAll('[data-engine]')) button.setAttribute('aria-pressed', String(button.dataset.engine === state.engine));
-  updateEnginePill();
+  renderEngineHint();
 }
 
-function updateEnginePill() {
-  const configured = state.meta?.model?.mode === 'model';
-  if (state.engine === 'rules') $('modePill').textContent = '纯规则';
-  else $('modePill').textContent = configured ? '调用模型' : '调用模型·未配置密钥';
+function renderEngineHint() {
+  const model = state.meta?.model;
+  let message = '未配置密钥时，查询改写会使用规则。';
+  if (state.engine === 'rules') {
+    message = '改写、延伸、反思和综述均在规则模式下运行。';
+  } else if (model?.mode === 'model') {
+    message = `主模型为 ${model.primaryModel || 'deepseek-chat'}。`;
+  }
+  $('engineHint').textContent = message;
 }
 
 function setTrack(track) {
@@ -149,15 +157,17 @@ async function loadPresets() {
 function renderQueries(task) {
   const root = $('queryList');
   root.replaceChildren();
-  for (const query of task.rewrittenQueries || []) {
+  for (const [index, query] of (task.rewrittenQueries || []).entries()) {
     const row = document.createElement('div');
     row.className = 'query';
     const text = document.createElement('input');
+    text.setAttribute('aria-label', `查询 ${index + 1}`);
     text.value = query.text;
     text.dataset.language = query.language;
     text.dataset.line = query.line;
     text.dataset.reason = query.reason;
     const lang = document.createElement('select');
+    lang.setAttribute('aria-label', `查询 ${index + 1} 的语言`);
     for (const item of state.meta.languages) {
       const option = new Option(item.name, item.code);
       if (item.code === query.language) option.selected = true;
@@ -184,7 +194,7 @@ function renderQueue(tasks) {
   const root = $('queue');
   root.replaceChildren();
   if (!tasks.length) {
-    root.textContent = '队列是空的。先生成查询并确认。';
+    root.textContent = '暂无任务';
     return;
   }
   const labels = { awaiting_confirm: '待确认', queued: '排队中', running: '检索中', completed: '完成', failed: '中断，可继续' };
@@ -288,22 +298,25 @@ function poll() {
 async function renderHealth() {
   const health = await api('/api/health');
   if (state.meta?.model) state.meta.model.mode = health.model;
-  const configured = health.model === 'model';
-  const modelName = state.meta?.model?.primaryModel || 'deepseek-chat';
   const items = [
-    ['模型', configured ? `已配置 ${modelName}。默认调用模型` : '未配置密钥。默认仍是调用模型；可改选纯规则'],
-    ['SearXNG', health.searxng === 'online' ? '已启动' : '未启动'],
-    ['小红书', health.xiaohongshu === 'login-recorded' ? '已记录登录' : '尚未登录'],
-    ['抖音', health.douyin === 'login-recorded' ? '已记录登录' : '尚未登录'],
+    ['模型密钥', health.model === 'model', '已配置', '未配置'],
+    ['SearXNG', health.searxng === 'online', '已启动', '未启动'],
+    ['小红书', health.xiaohongshu === 'login-recorded', '已记录登录', '尚未登录'],
+    ['抖音', health.douyin === 'login-recorded', '已记录登录', '尚未登录'],
   ];
   const root = $('health');
   root.replaceChildren();
-  for (const [name, value] of items) {
-    const li = document.createElement('li');
-    li.textContent = `${name}：${value}`;
-    root.append(li);
+  for (const [name, available, active, inactive] of items) {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    const status = document.createElement('dd');
+    term.textContent = name;
+    status.textContent = available ? active : inactive;
+    status.dataset.available = String(available);
+    row.append(term, status);
+    root.append(row);
   }
-  updateEnginePill();
+  renderEngineHint();
 }
 
 const CATEGORY_LABELS = { collage: '拼图', makeup: '美妆', template: '模板', other: '其他' };
@@ -360,6 +373,11 @@ document.querySelectorAll('[data-mode]').forEach((button) => button.onclick = ()
 document.querySelectorAll('[data-track]').forEach((button) => button.onclick = () => setTrack(button.dataset.track));
 document.querySelectorAll('[data-engine]').forEach((button) => button.onclick = () => setEngine(button.dataset.engine));
 
+$('taskForm').addEventListener('invalid', (event) => {
+  const options = event.target.closest('details');
+  if (options) options.open = true;
+}, true);
+
 $('taskForm').onsubmit = async (event) => {
   event.preventDefault();
   try {
@@ -377,7 +395,7 @@ $('taskForm').onsubmit = async (event) => {
     });
     state.task = task;
     renderQueries(task);
-    toast('查询已生成，请确认');
+    $('confirmTitle').focus();
   } catch (error) {
     toast(error.message);
   }
@@ -390,6 +408,7 @@ $('confirmBtn').onclick = async () => {
     $('confirm').hidden = true;
     toast('已加入队列');
     await refreshQueue();
+    $('queueTitle').focus();
   } catch (error) {
     toast(error.message);
   }
@@ -416,9 +435,15 @@ $('runQueue').onclick = async () => {
 
 $('resourceLibraryBtn').onclick = async () => {
   $('library').hidden = false;
+  $('resourceLibraryBtn').setAttribute('aria-expanded', 'true');
+  $('libraryTitle').focus();
   try { await renderLibrary(); } catch (error) { $('libraryStatus').textContent = error.message; }
 };
-$('closeLibrary').onclick = () => { $('library').hidden = true; };
+$('closeLibrary').onclick = () => {
+  $('library').hidden = true;
+  $('resourceLibraryBtn').setAttribute('aria-expanded', 'false');
+  $('resourceLibraryBtn').focus();
+};
 $('libraryCategory').onchange = () => renderLibrary().catch((error) => { $('libraryStatus').textContent = error.message; });
 $('libraryExport').onclick = () => { location.href = `/api/library/archive?category=${$('libraryCategory').value}`; };
 $('libraryImportBtn').onclick = () => $('libraryImport').click();
@@ -476,3 +501,4 @@ $('settingsForm').onsubmit = async (event) => {
 };
 
 boot().catch((error) => toast(error.message));
+document.addEventListener('startrail:refresh-health', () => renderHealth().catch((error) => toast(error.message)));

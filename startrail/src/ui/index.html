@@ -7,35 +7,36 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="sky" aria-hidden="true"></div>
   <header class="top">
-    <a class="brand" href="/"><span>✧</span> 星迹 <small id="version"></small></a>
-    <div class="top-actions">
-      <span id="modePill" class="pill">调用模型</span>
-      <button id="resourceLibraryBtn" class="quiet" type="button">资源库</button>
-      <button id="settingsBtn" class="quiet" type="button">模型与密钥</button>
+    <div class="top-inner">
+      <a class="brand" href="/">星迹 <small id="version"></small></a>
+      <div class="top-actions">
+        <button id="resourceLibraryBtn" class="quiet" type="button" aria-controls="library" aria-expanded="false">资源库</button>
+        <button id="settingsBtn" class="quiet" type="button">模型与密钥</button>
+      </div>
     </div>
   </header>
   <main>
-    <section class="hero">
-      <p class="eyebrow">先确认查询，再开始检索</p>
-      <h1>把一个问题，收成可回溯的资料。</h1>
-      <p class="lede">工作模式走热点。学习模式分论文/毕设和设计作业。默认调用模型；也可以改成纯规则，不调用模型。翻页、抓取和打分在本机完成。</p>
+    <section class="intro">
+      <h1>研究工作台</h1>
+      <p class="lede">检索热点、论文和设计案例。先确认查询，再从任务队列开始检索。</p>
     </section>
     <section class="layout">
       <form id="taskForm" class="panel composer">
-        <div class="row">
+        <div class="row mode-row">
           <div class="switch" role="group" aria-label="模式">
             <button type="button" data-mode="work" aria-pressed="true">工作</button>
             <button type="button" data-mode="study" aria-pressed="false">学习</button>
           </div>
-          <p id="directionLabel" class="direction">调研方向：热点</p>
+          <span id="directionLabel" class="hint">热点调研</span>
         </div>
-        <div class="switch" role="group" aria-label="运行方式">
-          <button type="button" data-engine="model" aria-pressed="true">调用模型</button>
-          <button type="button" data-engine="rules" aria-pressed="false">纯规则</button>
+        <div class="engine-row">
+          <div class="switch" role="group" aria-label="运行方式">
+            <button type="button" data-engine="model" aria-pressed="true">调用模型</button>
+            <button type="button" data-engine="rules" aria-pressed="false">纯规则</button>
+          </div>
+          <p id="engineHint" class="hint" aria-live="polite"></p>
         </div>
-        <p id="engineHint" class="hint">默认是模型模式，主模型为 deepseek-chat（OpenAI 兼容接口）。选「纯规则」后，改写、延伸、反思和综述都不调用模型。密钥只来自环境变量或本机配置。</p>
         <div id="workResource" class="work-resource">
           <label>资源分类
             <select id="resourceCategory">
@@ -49,40 +50,53 @@
           <label>有效案例
             <input id="caseTarget" type="number" min="20" max="100" value="50">
           </label>
-          <p class="hint">工作模式把拼图、美妆、模板和其他分开归档。单次 20–100 款，未指定时 50。已查、排除和交付写入分类台账。</p>
+          <p class="hint">每次 20–100 款，默认 50。检索记录按分类归档。</p>
         </div>
         <div id="trackRow" class="switch sub" hidden>
           <button type="button" data-track="thesis" aria-pressed="true">论文/毕设</button>
           <button type="button" data-track="design" aria-pressed="false">设计作业</button>
         </div>
         <label class="block">研究主题
-          <textarea id="topic" required maxlength="2000" placeholder="例如：拿破仑加冕礼服饰里的高腰版型，从哪来，后来怎么变。"></textarea>
+          <textarea id="topic" required maxlength="2000" placeholder="例如：最近三个月的社媒拼图排版趋势"></textarea>
         </label>
-        <div id="params"></div>
-        <details class="fold">
-          <summary>语言权重</summary>
-          <p class="hint">默认按使用人数从高到低。主题会自动加重，例如西班牙史会抬高西语。填 0 表示不搜这种语言。</p>
-          <div id="languages" class="lang-grid"></div>
-        </details>
-        <div class="row end">
-          <label>预设名称 <input id="presetName" maxlength="40" placeholder="例如：毕设默认"></label>
-          <button id="savePreset" class="secondary" type="button">保存预设</button>
-          <select id="presetList" aria-label="已有预设"><option value="">载入预设</option></select>
+        <div class="options">
+          <details class="fold">
+            <summary>检索参数</summary>
+            <div id="params"></div>
+          </details>
+          <details class="fold">
+            <summary>语言权重</summary>
+            <p class="hint">默认按使用人数排序，并随主题调整。填 0 可排除该语言。</p>
+            <div id="languages" class="lang-grid"></div>
+          </details>
+          <details class="fold">
+            <summary>预设</summary>
+            <div class="row preset-controls">
+              <label class="block">预设名称 <input id="presetName" maxlength="40" placeholder="例如：毕设默认"></label>
+              <button id="savePreset" class="secondary" type="button">保存预设</button>
+              <select id="presetList" aria-label="已有预设"><option value="">载入预设</option></select>
+            </div>
+          </details>
+        </div>
+        <div class="row end composer-actions">
           <button class="primary" type="submit">生成查询</button>
         </div>
       </form>
       <aside class="panel side">
         <h2>本机状态</h2>
-        <ul id="health" class="status"></ul>
-        <p class="hint">小红书和抖音要先在本机浏览器登录一次。SearXNG 用一键脚本启动。密钥只留在这台电脑上。</p>
+        <dl id="health" class="status"></dl>
+        <details class="side-help">
+          <summary>渠道配置说明</summary>
+          <p class="hint">小红书和抖音需先在本机浏览器登录。SearXNG 可用 <code>npm run searxng</code> 启动。模型密钥保存在本机。</p>
+        </details>
       </aside>
     </section>
     <section id="confirm" class="panel" hidden>
       <div class="row">
-        <h2>确认查询</h2>
-        <span id="plannerName" class="pill"></span>
+        <h2 id="confirmTitle" tabindex="-1">确认查询</h2>
+        <span id="plannerName" class="meta"></span>
       </div>
-      <p class="hint">这些是改写后的查询。可以改字，确认后才进入队列，不会马上检索。</p>
+      <p class="hint">可编辑查询和语言，确认后加入队列。</p>
       <p id="policyNote" class="hint"></p>
       <div id="queryList"></div>
       <div class="row end">
@@ -91,10 +105,10 @@
     </section>
     <section id="library" class="panel" hidden>
       <div class="row">
-        <h2>分类资源库</h2>
+        <h2 id="libraryTitle" tabindex="-1">分类资源库</h2>
         <button id="closeLibrary" class="quiet" type="button">收起</button>
       </div>
-      <p class="hint">拼图、美妆、模板、其他分开存放。已查、已排除、已交付都留在压缩台账里，回退会保留之后看过的标记。大图媒体未入库，换设备需另行携带 library 下的媒体。没有自动云同步。</p>
+      <p class="hint">台账在本机按分类保存。恢复快照会保留此后已查的记录。迁移设备时，请另行复制 library 下的媒体文件。</p>
       <div class="row">
         <label>分类
           <select id="libraryCategory">
@@ -110,13 +124,13 @@
       </div>
       <p id="libraryStatus" class="hint">尚未读取。</p>
       <div id="libraryDeliveries"></div>
-      <label>恢复快照 <select id="librarySnapshot"></select></label>
+      <label class="block">恢复快照 <select id="librarySnapshot"></select></label>
       <button id="libraryRestore" class="quiet" type="button">恢复所选快照</button>
       <div id="libraryRows"></div>
     </section>
-    <section class="panel">
+    <section class="panel" id="taskQueue" aria-labelledby="queueTitle">
       <div class="row">
-        <h2>任务队列</h2>
+        <h2 id="queueTitle" tabindex="-1">任务队列</h2>
         <button id="runQueue" class="secondary" type="button">执行队列</button>
       </div>
       <div id="queue"></div>

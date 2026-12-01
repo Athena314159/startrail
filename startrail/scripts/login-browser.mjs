@@ -17,7 +17,12 @@ try {
   console.error('还没有安装 Playwright。请先运行：npm install playwright && npx playwright install chromium');
   process.exit(1);
 }
-const context = await chromium.launchPersistentContext(profileDir, { headless: false, viewport: { width: 1360, height: 900 }, locale: 'zh-CN' });
+const context = await chromium.launchPersistentContext(profileDir, {
+  headless: false,
+  channel: process.env.STARTRAIL_BROWSER_CHANNEL,
+  viewport: { width: 1360, height: 900 },
+  locale: 'zh-CN',
+});
 const page = context.pages()[0] || await context.newPage();
 await page.goto(site === 'xiaohongshu' ? 'https://www.xiaohongshu.com' : 'https://www.douyin.com', { waitUntil: 'domcontentloaded' });
 console.log(`请在打开的浏览器里手动登录${label}。登录完成后回到这里按回车。星迹不会询问或保存密码。`);
