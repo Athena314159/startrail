@@ -1,26 +1,15 @@
-import { createLocalIndex } from './index/local.js';
+import { markets, brief, prepareBatch, finishBatch, researchPlan } from './studio-plan.js';
+import { exportMemory, importMemory } from './studio-memory.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const markets = {
-  日本:['Instagram','TikTok','X','Pinterest','YouTube'],
-  中国:['小红书','抖音'],
-  美国:['TikTok','Instagram','Pinterest','YouTube','X'],
-  韩国:['Instagram','YouTube','TikTok'],
-  巴西:['TikTok','Instagram','YouTube'],
-};
-const tracks = {
-  美妆:['妆效、颜色、质地与位置','トレンドメイク','makeup trends','메이크업','maquiagem'],
-  设计:['构图、裁切、叠放与结构','デザイン','design trends','디자인','design'],
-  网络热点:['事件、原始母题与传播链','話題','viral trends','인기','tendências'],
-};
 const unique = a => [...new Set(a)];
 const key = s => s.normalize('NFKC').toLowerCase().replace(/[\s#_-]/g,'');
 const fail = message => { throw Object.assign(new Error(message), {status:422}); };
 const id = (prefix,n) => prefix + '-' + String(n).padStart(3,'0');
 const date = d => [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
-const matchingMarkets = text => Object.keys(markets).filter(m=>text.includes(m));
+const matchingMarkets = text => Object.keys(markets).filter(m=>text.includes(m)).sort((a,b)=>text.indexOf(a)-text.indexOf(b));
 const selected = p => p.trends.filter(t=>t.state==='入选');
 const gap = p => Math.max(0,p.goal-selected(p).length);
 const say = (p,text,user=false) => p.chat.push({text,user});
@@ -39,28 +28,29 @@ function balance(p){
     if(t.ready && !['入选','已移除'].includes(t.state)) t.state=gap(p)?'入选':'备选';
   }
 }
-function brief(p,all){
-  const order = unique([...p.focus,...p.markets]);
-  const lines = order.map(m=>{
-    const word = tracks[p.track][Object.keys(markets).indexOf(m)+1] || p.track;
-    const previous = all.filter(q=>!p.demo&&!q.demo&&q.id!==p.id&&q.track===p.track&&q.scene===p.scene)
-      .flatMap(q=>q.trends.filter(t=>t.posts.some(e=>e.market===m)&&(t.state==='已移除'||(q.locked&&t.state==='入选')))
-      .map(t=>t.name+(t.state==='已移除'?'（曾移除，弱参考）':'（曾批准）')));
-    const index=createLocalIndex();
-    unique(previous).forEach((title,i)=>index.add({id:String(i+1),title,text:m+' '+p.track+' '+p.scene}));
-    const hits=index.search([p.prompt,...p.notes,...selected(p).map(t=>t.name)].join(' '),8);
-    return [m,markets[m].join(' → '),word,...hits.map(h=>h.title)].join(' · ');
-  });
-  return [p.prompt,p.start+' 至 '+p.end+'，还缺 '+gap(p)+' 个独立趋势。只查社媒，按以下顺序查找原始作品。',
-    ...lines,'区分维度为'+tracks[p.track][0]+'。从总结帖扩展新词，回查原作者。',...p.notes,
-    '已见趋势（勿重复计数）'+p.trends.map(t=>t.name).join('、'),
-    '已执行查询及游标 '+JSON.stringify(p.history),
-    '已见原帖 '+p.trends.flatMap(t=>t.posts.map(e=>e.url)).join(' '),
-    '返回 JSON，posts 每篇一行。work 用于标识原作品，同一作品沿用相同值。checked 仅在检查全部图片及相关性后填 true。signal 只填可核实的互动数据，未知留空。',
-    JSON.stringify({query:'市场、平台、实际查询词',cursor:'下次起点',posts:[{trend:'趋势名',market:order[0],platform:markets[order[0]][0],author:'原作者',work:'作品编号',date:p.end,url:'https://...',images:['https://...'],repost:false,checked:false,signal:''}]})
-  ].join('\n');
+// Scope changes never delete evidence or override explicit exclusions.
+function setMarkets(p, next){
+  p.allMarkets=unique([...(p.allMarkets||p.markets),...next]);
+  p.markets=next;
+  p.focus=p.focus.filter(m=>next.includes(m));
+  for(const t of p.trends){
+    for(const e of t.posts){
+      if(!next.includes(e.market)){
+        if(!e.outOfScope) e.userExcluded=!!e.excluded;
+        e.outOfScope=true;
+        e.excluded=true;
+      }else if(e.outOfScope){
+        e.excluded=e.userExcluded;
+        delete e.userExcluded;
+        delete e.outOfScope;
+      }
+    }
+    t.posts.sort((a,b)=>Number(!!a.excluded)-Number(!!b.excluded));
+  }
+  balance(p);
 }
 function create(text,demo){
+  if(/论文检索|学术检索|毕业论文|论文研究|搜索论文|搜索.*篇论文/.test(text)) fail('论文研究请使用旧版学习模式，本工作台用于社媒趋势。');
   const goal=Number(text.match(/(\d+)\s*(?:个|款|组|种|条)/)?.[1]);
   if(/上月|上个月|去年|上周|本周|季度|\d+月/.test(text)) fail('预览版仅支持本月或近 N 天，请调整时间范围。');
   if(!Number.isSafeInteger(goal)||goal<1) fail('请写明趋势数量，例如「本月日本美妆 20 个趋势」。');
@@ -70,7 +60,7 @@ function create(text,demo){
   if(days) start.setDate(now.getDate()-Number(days[1])+1);
   else start.setDate(1);
   const scope=matchingMarkets(text);
-  const track=/美妆|妆|腮红|唇/.test(text)?'美妆':/设计|拼图|模板/.test(text)?'设计':'网络热点';
+  const track=/美妆|妆|腮红|唇|眼影|眉笔|口红|睫毛|粉底|makeup/i.test(text)?'美妆':/设计|拼图|模板/.test(text)?'设计':'网络热点';
   const p={id:randomUUID(),demo,prompt:text,goal,track,scene:text.match(/节日|日常|通勤|创意/)?.[0]||'通用',
     markets:scope.length?scope:Object.keys(markets),focus:[],start:date(start),end:date(now),chat:[],notes:[],history:[],trends:[],seq:0,versions:[]};
   say(p,text,true);
@@ -97,12 +87,17 @@ function https(s){
   return u;
 }
 function ingest(p,b){
-  if(p.demo||p.paused) fail('当前项目不能导入');
+  const job=prepareBatch(p,b);
+  if(b?.status==='quota') b={posts:[],query:job.query||'额度暂停',...b};
   if(!Array.isArray(b?.posts)||typeof b.query!=='string'||!b.query.trim()) fail('需要 query 和 posts 数组，请参考检索单。');
   const seen=new Set(p.trends.flatMap(t=>t.posts.map(e=>e.url)));
   let added=0;
   for(const r of b.posts){
     if(!r||!['trend','market','author','platform','date','work'].every(k=>typeof r[k]==='string'&&key(r[k]))) fail('缺少趋势、市场、平台、日期、作者或作品编号');
+    if(r.trend.length>256||/[\r\n]/.test(r.trend)) fail('趋势名不能超过 256 字或包含换行。');
+    if(r.perceptualHash!=null && (typeof r.perceptualHash!=='string'||!/^[a-f0-9]{16}$/.test(r.perceptualHash))) fail('图片指纹格式无效。');
+    const capturedAt=typeof r.capturedAt==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(r.capturedAt)&&Number.isFinite(Date.parse(r.capturedAt))
+      ? new Date(r.capturedAt).toISOString() : undefined;
     const u=https(r.url), host=hosts[r.platform];
     if(!Object.hasOwn(hosts,r.platform)||!(u.hostname===host||u.hostname.endsWith('.'+host))||u.pathname==='/') fail('请提供平台对应的原帖链接');
     const url=u.origin+u.pathname.replace(/\/$/,'')+(r.platform==='YouTube'&&u.searchParams.has('v')?'?v='+encodeURIComponent(u.searchParams.get('v')):'');
@@ -112,15 +107,16 @@ function ingest(p,b){
     let t=p.trends.find(t=>key(t.name)===key(r.trend)||t.aliases?.includes(key(r.trend))||t.posts.some(e=>key(e.work)===key(r.work)));
     if(!t){t={name:r.trend,id:id('T',p.trends.length+1+(p.merged||0)),posts:[]};p.trends.push(t);}
     t.posts.push({id:id('E',++p.seq),url,images:r.images.map(s=>https(s).href),date:r.date,market:r.market,platform:r.platform,author:r.author,work:r.work,
-      checked:r.checked===true,repost:r.repost!==false,signal:typeof r.signal==='string'&&/\d/.test(r.signal)?r.signal:''});
+      capturedAt,perceptualHash:r.perceptualHash,checked:r.checked===true,repost:r.repost!==false,signal:typeof r.signal==='string'&&/\d/.test(r.signal)?r.signal:''});
     seen.add(url);added++;
   }
-  p.history.push({query:b.query,cursor:String(b.cursor||''),added});
+  finishBatch(p,b,job,added);
   balance(p);
   say(p,'新增 '+added+' 篇，跳过重复 '+(b.posts.length-added)+' 篇。');
 }
 function act(p,a){
   const s=String(a.text||'').trim();
+  if(!['chat','remove','import'].includes(a.type)) fail('不支持的工作台操作');
   if(a.type==='chat') say(p,s,true);
   if(a.type==='chat'&&/^重新筛选/.test(s)&&p.locked){
     p.locked=false;
@@ -141,6 +137,20 @@ function act(p,a){
     return say(p,'当前为本地草稿。可输入「制作 2 款」「备注 …」或「重新筛选」。未连接飞书，不会自动发布。');
   }
   if(a.type==='import') return ingest(p,a.batch);
+  const target=s.match(/^(?:将|把)?(?:目标|趋势数量|数量)(?:改为|改成|调整为|设为)\s*(\d+)\s*(?:个|款|组|种|条)?[。！!]?$/);
+  if(target){
+    const n=Number(target[1]);
+    if(n<1||!Number.isSafeInteger(n)) return say(p,'请输入大于零的整数。');
+    p.goal=n;
+    balance(p);
+    return say(p,'目标已调整为 '+n+' 个。'+(selected(p).length>n?'保留已有样本，请移除超额项。':'当前入选 '+selected(p).length+' 个。'));
+  }
+  if(/^(?:仅保留|只保留|仅看|只看|恢复全部市场)/.test(s)){
+    const scope=s.startsWith('恢复全部市场')?(p.allMarkets||p.markets):matchingMarkets(s);
+    if(!scope.length) return say(p,'可选市场有 '+Object.keys(markets).join('、')+'。已有样本未改变。');
+    setMarkets(p,scope);
+    return say(p,'已按 '+scope.join('、')+' 重新核验，入选 '+selected(p).length+' 个。其他市场的证据已保留，输入「恢复全部市场」可重新计入。');
+  }
   const merge=s.match(/^合并\s*(T-\d+)\s*(?:和|与|、|到|\s)\s*(T-\d+)$/i);
   if(merge){
     const [from,to]=merge.slice(1).map(code=>p.trends.find(t=>t.id===code.toUpperCase()));
@@ -157,6 +167,7 @@ function act(p,a){
     const t=p.trends.find(t=>t.posts.some(e=>e.id===post[2].toUpperCase()));
     if(!t) return say(p,'没有找到该证据编号。');
     const e=t.posts.find(e=>e.id===post[2].toUpperCase());
+    if(e.outOfScope)return say(p,'该证据不在当前市场内。请先调整市场范围。');
     if(post[1]==='代表图'){
       if(e.excluded)return say(p,'请先恢复这篇证据。');
       t.posts=[e,...t.posts.filter(x=>x!==e)];
@@ -167,7 +178,7 @@ function act(p,a){
     balance(p);
     return say(p,post[1]+' '+e.id+'。'+t.id+' 当前为'+t.state+'。');
   }
-  if(a.type==='remove'||/^(恢复|找回|撤销|删除|移除)/.test(s)){
+  if(a.type==='remove'||/^(恢复(?!检索)|找回|撤销|删除|移除)/.test(s)){
     const restore=/^(恢复|找回|撤销)/.test(s);
     const pool=p.trends.filter(t=>(t.state==='已移除')===restore);
     const code=a.id||s.match(/T-\d+/i)?.[0]?.toUpperCase();
@@ -180,18 +191,22 @@ function act(p,a){
     balance(p);
     return say(p,(restore?'已恢复 ':'已移除 ')+t.id+' '+t.name+'。'+(selected(p).length>p.goal?'已超额，请移除多余项。':gap(p)?'还缺 '+gap(p)+' 个趋势。':'已达到目标。'));
   }
-  if(/^(暂停|额度用尽)/.test(s)){p.paused=true;return say(p,'已暂停，保留当前进度。输入「继续」恢复。');}
-  if(/^继续/.test(s)){p.paused=false;return say(p,'已恢复。原有证据与查询记录保留。');}
+  if(/^(暂停|继续暂停|额度用尽|额度耗尽)/.test(s)){
+    p.paused=true;
+    if(s.startsWith('额度'))p.pauseReason='quota';
+    return say(p,p.pauseReason==='quota'?'订阅额度已用尽。已保存进度，确认额度恢复后输入「继续」。':'已暂停，保留当前进度。输入「继续」恢复。');
+  }
+  if(/^(继续|额度已恢复|恢复检索)[。！!]?$/.test(s)){p.paused=false;delete p.pauseReason;return say(p,'已恢复。原有证据与查询记录保留。');}
   if(/^(确认这批|这批可以|确认样本|确认)(?:[，, ]*选\s*\d+\s*款(?:给美术做)?)?[。！!]?$/.test(s)){
     if(selected(p).length!==p.goal) return say(p,'请先将入选数调整到 '+p.goal+' 个。');
     if(count>p.goal||count===0) return say(p,'请指定本批范围内的制作数量。');
     p.locked=true;
-    p.versions.push({samples:structuredClone(selected(p).map(t=>({...t,posts:t.posts.filter(e=>!e.excluded)}))),count:count||null,notes:[],queries:p.history.map(h=>h.query)});
+    p.versions.push({markets:[...p.markets],samples:structuredClone(selected(p).map(t=>({...t,posts:t.posts.filter(e=>!e.excluded)}))),count:count||null,notes:[],queries:p.history.map(h=>h.query)});
     return say(p,'样本已锁定，已生成两份本地提纲。尚未执行模型分析。'+(count?'':'请输入美术制作数量，例如「制作 1 款」。'));
   }
   if(/^多看/.test(s)){
     p.focus=matchingMarkets(s);
-    p.markets=unique([...p.markets,...p.focus]);
+    setMarkets(p,unique([...p.markets,...p.focus]));
   }
   p.notes.push(s);
   say(p,'已记入下一轮检索单。'+(p.focus.length?'优先 '+p.focus.join('、')+'。':'')+'已有样本未改变。');
@@ -201,14 +216,22 @@ export function studio(dir,a={}){
   const file=path.join(dir,'studio.json');
   const db=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{rev:0,projects:[]};
   let p=db.projects.find(t=>t.id===a.project);
+  if(a.type==='memory.export') return {memory:exportMemory(db)};
+  let imported;
   if(a.type){
     if(a.rev!==db.rev) throw Object.assign(new Error('项目已更新，请刷新后重试'),{status:409});
-    if(a.type==='new'||a.type==='demo'){
+    if(a.type==='memory.import'){
+      imported=importMemory(db,a.bundle);
+    }else if(a.type==='new'||a.type==='demo'){
       p=a.type==='demo'?create('本月日本、韩国、美国美妆 6 个趋势',true):create(String(a.text||''),false);
       db.projects.unshift(p);
     }else{
       if(!p) fail('找不到项目');
       act(p,a);
+    }
+    if(p&&a.type!=='memory.import'){
+      p.updated=new Date().toISOString();
+      p.memoryRev=(p.memoryRev||0)+1;
     }
     db.rev++;
     fs.mkdirSync(dir,{recursive:true});
@@ -216,5 +239,6 @@ export function studio(dir,a={}){
     fs.renameSync(file+'.tmp',file);
   }
   p ||= db.projects[0];
-  return {rev:db.rev,projects:db.projects.map(({id,prompt,demo})=>({id,prompt,demo})),p,brief:p&&!p.paused&&!p.locked&&gap(p)?brief(p,db.projects):''};
+  const plan=p?researchPlan(p,db):null;
+  return {rev:db.rev,projects:db.projects.map(({id,prompt,demo})=>({id,prompt,demo})),p,plan,imported,brief:p?brief(p,plan):''};
 }
