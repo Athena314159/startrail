@@ -1,0 +1,52 @@
+name: Startrail Windows desktop
+on:
+  push:
+    branches: [feat/startrail-cross-platform-accounts]
+    paths:
+      - 'startrail/**'
+      - '.github/workflows/startrail-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: startrail-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: startrail
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: node --test test/account-center.test.mjs test/desktop-windows.test.mjs test/studio-scheduler.test.mjs
+      - run: node node_modules/electron/install.js
+      - run: npm run test:desktop
+        env:
+          STARTRAIL_TEST_VAULT: '1'
+      - run: npm run build:desktop -- win32
+      - name: Start packaged application with a clean profile
+        run: |
+          $env:STARTRAIL_DESKTOP_HOME = Join-Path $env:RUNNER_TEMP "startrail-smoke"
+          $exe = Get-ChildItem desktop-dist -Filter '*.exe' -Recurse | Where-Object { $_.Directory.Name -like '*-win32-x64' } | Select-Object -First 1
+          if (!$exe) {throw "No desktop executable"}
+          $client = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+            for ($i=0; $i -lt 40; $i++) {
+              $client.Refresh()
+              if ($client.HasExited) {throw "Application exited early"}
+              if ($client.MainWindowHandle -ne 0 -and (Test-Path "$env:STARTRAIL_DESKTOP_HOME/data/startrail.sqlite")) {break}
+              Start-Sleep -Milliseconds 500
+            }
+            if ($i -eq 40) {throw "Window or database did not start"}
+            Write-Output "Packaged desktop window and local database started"
+          } finally {
+            if (!$client.HasExited) {Stop-Process -Id $client.Id -Force}
+          }
