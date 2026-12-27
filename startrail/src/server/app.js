@@ -1,3 +1,4 @@
+import {deliverStudio,deliveryStatus} from '../core/studio-delivery.js';
 import { studio } from '../core/studio.js';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -18,6 +19,8 @@ import zlib from 'node:zlib';
 const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ui');
 const STATIC = {
   '/classic': ['index.html', 'text/html; charset=utf-8'],
+  '/reports.js': ['reports.js', 'text/javascript; charset=utf-8'],
+  '/similarity.js': ['similarity.js', 'text/javascript; charset=utf-8'],
   '/studio.js': ['studio.js', 'text/javascript; charset=utf-8'],
   '/studio.css': ['studio.css', 'text/css; charset=utf-8'],
   '/': ['studio.html', 'text/html; charset=utf-8'],
@@ -25,6 +28,25 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
 };
+
+function workspace(runtime,action){
+  const result=studio(runtime.dataDir,action);
+  if(runtime.localOrigin && result.projects){
+    result.desktop=true;
+    result.frames=fs.existsSync(path.join(runtime.dataDir,'frames','1.jpg'));
+    const p=result.p;
+    if(p)result.covers=p.trends.filter(t=>fs.existsSync(path.join(runtime.dataDir,p.id+'-'+t.id+'.cover'))).map(t=>t.id);
+  }
+  return result;
+}
+
+function coverType(bytes){
+  const magic=bytes.subarray(0,8).toString('hex');
+  if(magic==='89504e470d0a1a0a')return 'image/png';
+  if(magic.startsWith('ffd8ff'))return 'image/jpeg';
+  if(magic.startsWith('52494646')&&bytes.toString('ascii',8,12)==='WEBP')return 'image/webp';
+  return '';
+}
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'cache-control': 'no-store', ...headers });
@@ -93,10 +115,48 @@ export function createApp(runtime) {
       }
       const url = new URL(req.url, 'http://127.0.0.1');
       const { pathname } = url;
+      const match=pathname.match(/^\/covers\/([0-9a-f-]{36})\/(T-\d{3,})$/);
+      if(runtime.localOrigin && match){
+        const file=path.join(runtime.dataDir,match[1]+'-'+match[2]+'.cover');
+        if(req.method==='POST' && req.headers.origin===runtime.localOrigin() && req.headers['content-type']==='application/json'){
+          const {data}=await readBody(req,16_000_000);
+          if(data===null)fs.rmSync(file,{force:true});
+          else{
+            const bytes=Buffer.from(String(data),'base64');
+            if(!coverType(bytes))return json(res,422,{error:'请选择 JPEG、PNG 或 WebP 图片'});
+            fs.writeFileSync(file+'.tmp',bytes,{mode:0o600});
+            fs.renameSync(file+'.tmp',file);
+          }
+          return json(res,200,{ok:true});
+        }
+        if(req.method==='GET' && fs.existsSync(file)){
+          const bytes=fs.readFileSync(file);
+          return send(res,200,bytes,{'content-type':coverType(bytes),'x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'});
+        }
+        return send(res,404,'');
+      }
+      if (runtime.localOrigin && /^\/frames\/[1-9]$/.test(pathname)) {
+        const base = path.join(runtime.dataDir,'frames',pathname.at(-1));
+        for(const ext of ['png','jpg']){
+          const file=base+'.'+ext;
+          if(fs.existsSync(file)) return send(res,200,fs.readFileSync(file),{
+            'content-type':ext==='jpg'?'image/jpeg':'image/png','cross-origin-resource-policy':'same-origin'
+          });
+        }
+        return send(res,404,'');
+      }
+      if(pathname === '/api/studio/delivery' && req.method==='GET'){
+        return json(res,200,deliveryStatus(runtime.dataDir,{project:url.searchParams.get('project'),version:Number(url.searchParams.get('version'))}));
+      }
+      if(pathname === '/api/studio/deliver'){
+        if(!runtime.localOrigin || req.method!=='POST'||req.headers.origin!==runtime.localOrigin()
+          || req.headers['content-type']!=='application/json') return json(res,403,{error:'仅允许在桌面工作台确认交付'});
+        return json(res,200,await deliverStudio(runtime.dataDir,await readBody(req,2048)));
+      }
       if (pathname === '/api/studio') {
-        if (req.method === 'GET') return json(res, 200, studio(runtime.dataDir, { project: url.searchParams.get('id') }));
+        if (req.method === 'GET') return json(res,200,workspace(runtime,{project:url.searchParams.get('id')}));
         if (req.method === 'POST' && req.headers['content-type'] === 'application/json') {
-          return json(res, 200, studio(runtime.dataDir, await readBody(req, 8_000_000)));
+          return json(res, 200, workspace(runtime,await readBody(req,8_000_000)));
         }
         return json(res, 415, { error: '需要 JSON' });
       }

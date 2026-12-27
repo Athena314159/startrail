@@ -1,17 +1,27 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>星迹 · 研究台</title>
-<link rel="stylesheet" href="/studio.css"></head>
-<body><nav><header><strong>✳　星迹</strong><small>5.0 预览</small></header>
-<button id="new">＋　新建研究</button><small>研究项目</small><section id="projects"></section>
-<button id="demo">体验美妆示例</button><a href="/classic">旧版与资源库 ↗</a></nav>
-<main><header><button id="toggle" aria-label="切换项目栏">☰</button><strong id="title">研究台</strong><span id="progress"></span></header>
-<section id="tabs"></section><article id="board"></article></main>
+<meta name="referrer" content="no-referrer"><title>星迹 · 研究台</title><link rel="stylesheet" href="/studio.css"></head>
+<body>
+<nav>
+<svg class="logo" viewBox="0 0 36 36" aria-label="星迹"><ellipse cx="18" cy="18" rx="17" ry="7" transform="rotate(-40 18 18)"/><path d="M18 2Q18 18 33 18Q18 18 18 34Q18 18 3 18Q18 18 18 2" fill="currentColor"/></svg>
+<button id="new" title="新建研究">＋</button>
+<button id="toggle"><svg><path d="M3 6h7l2 2h9v12H3z"/></svg>项目</button>
+<button id="archive"><svg><path d="M4 4h16v16H4zM8 9h8M8 14h6"/></svg>记忆</button>
+<a href="/classic" title="旧版与资源库"><svg><path d="M4 4v16M9 4v16M14 4l6 16"/></svg>旧版</a>
+<button id="theme" title="切换明暗"><svg><path d="M20 15A9 9 0 019 4a9 9 0 1011 11Z"/></svg></button>
+</nav>
+<section id="drawer" hidden><header><strong>研究项目</strong><button data-close>×</button></header><section id="projects"></section><button id="demo">美妆示例</button><button id="frames" hidden>本地设计示例</button></section>
+<main>
+<header><button id="openProjects">星迹　/　项目 ⌄</button><small id="scope"></small><button id="assistant">收起助手</button></header>
+<section class="heading"><div><h1 id="title"></h1><small id="subtitle"></small></div><div id="progress"></div></section>
+<section id="tabs"></section><article id="board"></article>
+</main>
 <aside><div id="grip"></div><header><strong>研究助手</strong><small>本地规则</small></header>
 <section id="chat" aria-live="polite"></section>
 <details id="plan"><summary>检索单与导入</summary><textarea id="brief" readonly aria-label="检索单"></textarea>
-<label>导入 JSON<input type="file" id="upload" accept=".json"></label></details>
+<label>选择 JSON 与本地缩略图<input multiple type="file" id="upload" accept=".json,.jpg,.jpeg,.png,.webp"></label></details>
 <div id="error" role="alert"></div>
-<form><textarea id="input" aria-label="研究要求" placeholder="输入研究目标、市场和数量…" rows="3" required></textarea>
-<footer><small>订阅未连接 · 无付费回退</small><button>发送 ↑</button></footer></form></aside>
+<form><textarea id="input" aria-label="研究要求" rows="3" required></textarea>
+<footer><small>订阅未连接</small><button title="发送" aria-label="发送">↑</button></footer></form></aside>
+<dialog id="panel"><header><strong id="caption"></strong><button data-close>×</button></header><section id="detail"></section></dialog>
 <script type="module" src="/studio.js"></script></body></html>

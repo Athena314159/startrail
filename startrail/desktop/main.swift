@@ -17,7 +17,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         state = ProcessInfo.processInfo.environment["STARTRAIL_DESKTOP_HOME"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
-        } ?? support.appendingPathComponent("StartrailPreview", isDirectory: true)
+        } ?? support.appendingPathComponent("StartrailWorkbench", isDirectory: true)
         super.init()
     }
 
@@ -36,7 +36,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "星迹"
+        window.title = "星迹研究台"
         window.minSize = NSSize(width: 390, height: 520)
         window.contentView = web
         window.setFrameAutosaveName("StartrailWorkspace")

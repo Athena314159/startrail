@@ -66,7 +66,8 @@ function create(text,demo){
   say(p,text,true);
   say(p,[track,p.start+' 至 '+p.end,p.markets.join('、'),goal+' 个独立趋势'].join(' · '));
   if(demo){
-    const names=['冰蓝眼妆','杏桃晒红','莓果玻璃唇','银箔眼线','柔雾奶茶妆','青柠下眼影','珍珠点妆','玫瑰烟熏','珊瑚亮唇'];
+    p.frames=track==='设计';
+    const names=p.frames?['逆光特写','高空都市','框景与倒影','花瓣叙事','暮色剪影','雪原远景','深海异境','冷暖对话','留白构图']:['冰蓝眼妆','杏桃晒红','莓果玻璃唇','银箔眼线','柔雾奶茶妆','青柠下眼影','珍珠点妆','玫瑰烟熏','珊瑚亮唇'];
     names.forEach((name,i)=>{
       const posts=Array.from({length:i===0?8:i===8?2:3+i%3},(_,j)=>({
         id:id('E',++p.seq),market:p.markets[i%p.markets.length],platform:['Instagram','TikTok','YouTube'][j%3],
@@ -75,7 +76,7 @@ function create(text,demo){
       p.trends.push({id:id('T',i+1),name,posts});
     });
     balance(p);
-    say(p,'演示数据与正式研究隔离。点开冰蓝眼妆可核对 8 篇帖子。试着移除一款，再输入「恢复 T-001」。');
+    say(p,p.frames?'6 组构图已入选，另有 2 组备选。点开图片查看证据，移除后可输入「恢复 T-001」。':'演示数据与正式研究隔离。点开冰蓝眼妆可核对 8 篇帖子。试着移除一款，再输入「恢复 T-001」。');
   }else say(p,'订阅通道尚未连接。展开检索单，将任务交给 Skydive，再导入返回的 JSON。可分批导入。');
   return p;
 }
@@ -223,7 +224,7 @@ export function studio(dir,a={}){
     if(a.type==='memory.import'){
       imported=importMemory(db,a.bundle);
     }else if(a.type==='new'||a.type==='demo'){
-      p=a.type==='demo'?create('本月日本、韩国、美国美妆 6 个趋势',true):create(String(a.text||''),false);
+      p=a.type==='demo'?create(a.frames?'本月日本、美国、韩国电影感设计 6 个趋势':'本月日本、韩国、美国美妆 6 个趋势',true):create(String(a.text||''),false);
       db.projects.unshift(p);
     }else{
       if(!p) fail('找不到项目');

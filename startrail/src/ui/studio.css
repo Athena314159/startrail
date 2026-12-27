@@ -1,58 +1,85 @@
-:root{color-scheme:dark;--line:#343433;--base:#191a1c;--gold:#f1be73;--muted:#afafad}
 *{box-sizing:border-box}
-body{margin:0;display:flex;height:100vh;background:#131416;color:#efece5;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
-nav,main,aside{display:flex;flex-direction:column;min-width:0}
-nav,aside{background:var(--base);padding:0 16px 20px;gap:16px}
-nav{width:200px;border-right:1px solid var(--line)}
-.fold nav{display:none}
-main,#chat,#board,#projects{flex:1;overflow:auto}
-aside{width:var(--side,328px);border-left:1px solid var(--line);position:relative}
-#grip{position:absolute;left:-4px;top:0;width:8px;height:100%;cursor:col-resize}
-header,footer,#tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header{min-height:64px;justify-content:space-between;border-bottom:1px solid var(--line);font-size:16px}
-main header,#tabs{padding:0 24px}
-#progress{margin-left:auto;color:var(--gold)}
-strong,h1,h3{font-weight:600}
-small,summary,p{color:var(--muted)}
-small{font-size:12px}
-button,a,label,summary{cursor:pointer}
-button,textarea{color:inherit;font:inherit;border:none;background:none;border-radius:6px;padding:8px 12px}
-button:hover,button.active,#new,form{background:#292a2c}
-button.active,a,nav strong,summary,label,#error{color:var(--gold)}
-#projects button,nav a,nav button{text-align:left;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-a{text-decoration:none}
-nav a{padding-left:12px;color:var(--muted)}
-#tabs{gap:4px;margin-top:16px}
-#board{padding:0 24px 32px;container-type:inline-size}
-.intro{max-width:620px;margin:12vh auto}
-h1{font-size:32px;margin:8px 0}
-.intro button{width:100%;display:flex;align-items:center;text-align:left;border-top:1px solid var(--line);border-radius:0;padding:16px 4px;gap:16px}
-.intro span{margin-left:auto;color:var(--gold)}
-.swatch{display:flex;align-items:end;overflow:hidden}
-.swatch i{height:100%;width:36%;transform:skew(-24deg) translateX(75%)}
-.intro .swatch{width:56px;height:40px;border-radius:4px;flex-shrink:0}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(184px,100%),1fr));gap:20px 12px;align-items:start}
+[hidden],.chatOff aside{display:none!important}
+body{--paper:#f5f6f7;--panel:#fff;--ink:#202329;--quiet:#686f79;--line:#dfe2e6;--hint:#ecf0f2;--action:#16695f;margin:0;display:flex;background:var(--paper);color:var(--ink);height:100vh;font:14px/1.6 -apple-system,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+.night{--paper:#16191e;--panel:#1e2229;--ink:#f4f4f2;--line:#323842;--hint:#2a3039;--quiet:#acb4bf;--action:#83d4c1;color-scheme:dark}
+main,aside,nav{display:flex;flex-direction:column;min-width:0}
+main,#board,#projects,#chat{flex:1;overflow:auto}
+header,footer,#tabs,.heading{display:flex;align-items:center;gap:12px}
+header,footer,.heading{justify-content:space-between}
+header{min-height:56px;border-bottom:1px solid var(--line)}
+strong,h1,h2,h3{font-weight:600}
+small,summary{color:var(--quiet);font-size:13px}
+button,select,textarea,input{background:transparent;color:inherit;font:inherit;border:0;padding:8px;border-radius:6px}
+button,label,summary,select,a{cursor:pointer}
+button:hover,.active{background:var(--hint)}
+a,label,#error{color:var(--action);text-decoration:none}
+nav{width:72px;align-items:center;background:#171c23;gap:16px;color:#c7ced7;padding:16px 0}
+nav button,nav a{display:grid;place-items:center;width:52px;gap:4px;font-size:12px;color:inherit}
+nav button:hover,nav a:hover{background:#2d343f}
+nav svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+nav .logo{width:36px;height:36px;color:#fff;margin-bottom:16px}
+#theme{margin-top:auto}
+#new{background:#ace4d4;color:#162520;font-size:24px;width:40px;height:40px;line-height:24px;border-radius:12px}
+#drawer{position:fixed;z-index:3;inset:0 auto 0 72px;padding:0 16px 20px;width:300px;background:var(--panel);border-right:1px solid var(--line);overflow:auto}
+#projects button{text-align:left;width:100%;padding:12px;margin:4px 0}
+main header,.heading,#tabs{padding:0 28px}
+main header button{padding:4px 0}
+#scope{margin-right:auto}
+.heading{padding-block:24px 16px}
+h1{font-size:28px;line-height:1.3;margin:0 0 8px}
+#progress{font-size:13px;white-space:nowrap}
+#progress strong{font-size:22px}
+progress{display:block;width:100%;height:4px;accent-color:var(--action);margin-top:4px;border:none}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--action)}
+#tabs{border-bottom:1px solid var(--line);flex-wrap:wrap;gap:0 20px}
+#tabs:empty{display:none}
+#tabs button{border-bottom:2px solid transparent;border-radius:0;padding:12px 0;color:var(--quiet);white-space:pre}
+#tabs .active{color:var(--ink);background:none;border-color:var(--ink);font-weight:600}
+#market{margin-left:auto;font-size:13px}
+#density{font-size:20px}
+#board{padding:24px 28px;container-type:inline-size}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 16px}
+.dense{grid-template-columns:repeat(4,minmax(0,1fr))}
+@container(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dense{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container(max-width:400px){.grid{grid-template-columns:1fr}.dense{grid-template-columns:1fr 1fr}}
 .card{position:relative}
-.card button:first-child{padding:0 0 8px;text-align:left;width:100%}
-.card .swatch,.card img{width:100%;display:block;height:auto;border-radius:6px}
-.card .swatch{display:flex;aspect-ratio:4/5}
-.card strong,.card small{display:block;margin:8px 4px 0;overflow-wrap:anywhere}
-.card small{margin-top:0}
-.card b,[data-remove]{position:absolute;top:8px;background:#151618df;left:8px;padding:4px 8px;font:12px/20px monospace;border-radius:4px}
-[data-remove]{left:auto;right:8px;font-size:20px}
-.evidence{grid-column:1/-1;background:var(--base);padding:16px;max-height:55vh;overflow:auto}
+.card button:first-child{display:block;width:100%;padding:0;text-align:left}
+.card img,.swatch{display:block;width:100%;border-radius:8px;aspect-ratio:4/3;object-fit:cover;background:var(--hint)}
+.card strong,.card small{display:block;margin-top:8px;overflow-wrap:anywhere}
+.card strong{font-size:16px;padding-right:48px}
+.card small{margin-top:2px}
+.card b{position:absolute;right:0;bottom:25px;color:var(--quiet);font:12px/20px ui-monospace,monospace}
+[data-remove]{position:absolute;top:8px;right:8px;border-radius:50%;font-size:18px;color:white;background:#0008;line-height:28px;width:28px;padding:0}
+[data-remove]:hover{background:#121418}
+.swatch{display:flex;overflow:hidden}
+.swatch i{width:36%;transform:skew(-24deg) translateX(75%)}
+aside{position:relative;gap:12px;padding:0 20px 20px;background:var(--panel);width:var(--side,clamp(300px,26vw,400px));border-left:1px solid var(--line)}
+#grip{position:absolute;left:-4px;top:0;width:8px;height:100%;cursor:col-resize}
+#chat p,pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#chat p{margin:12px 0 20px;line-height:1.8}
+.user{margin-left:24px!important;background:var(--hint);border-radius:14px 14px 0 14px;padding:12px 16px}
+.ready{color:var(--action);border-top:1px solid var(--line);padding-top:16px}
+form{border:1px solid var(--line);border-radius:16px;padding:12px}
+form:focus-within{border-color:var(--action)}
+textarea{width:100%;resize:none;padding:4px}
+textarea:focus{outline:none}
+footer button,.primary{background:#19695e;color:white}
+footer button{border-radius:50%;width:36px;height:36px;padding:0;font-size:20px}
+footer button:hover,.primary:hover{background:#22544d}
+#brief{font-size:12px;height:128px;background:var(--paper)}
+input{max-width:100%;display:block;font-size:12px}
+dialog{width:min(760px,94vw);padding:0 24px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px}
+dialog::backdrop{background:#10172080}
+#detail{overflow:auto;max-height:75vh;padding:16px 0}
+.hero{width:100%;max-height:42vh;object-fit:contain}
 .evidence div{border-top:1px solid var(--line);padding:12px 0}
 .evidence img{width:88px;vertical-align:middle;margin:4px}
-#chat p,pre{white-space:pre-wrap;overflow-wrap:anywhere}
-#chat p{margin:0 0 20px;color:inherit}
-.user{margin-left:24px!important;padding:12px;background:#292a2c;border-radius:8px}
-textarea{width:100%;resize:none;padding:8px}
-#brief{height:120px;background:#121314;font-size:12px}
-input{max-width:100%}
-form{border:1px solid #464644;padding:8px;border-radius:12px}
-footer{justify-content:space-between}
-footer button,#copy{color:#221c14;background:var(--gold)}
-footer button:hover,#copy:hover{background:#ffd493}
-pre{font:inherit;background:var(--base);padding:20px}
-@media(max-width:1000px){nav{width:156px}aside{width:var(--side,280px)}}
-@media(max-width:760px){body{flex-direction:column}nav{width:100%;flex-direction:row;align-items:center;padding:0 8px;overflow:auto}nav>*{flex-shrink:0}nav header,nav>small{display:none}nav button,nav a{width:auto}#projects{flex:none;max-width:180px}aside{width:100%;height:42vh;gap:4px;padding-bottom:4px;overflow:auto}header{min-height:36px}#input{height:48px}#chat{min-height:60px}#grip{display:none}}
+pre{font:inherit;background:var(--panel);padding:24px}
+.intro{max-width:680px}
+.intro img{width:100%;height:200px;object-fit:cover;border-radius:8px}
+.intro button{width:100%;text-align:left;padding:16px 4px;border-bottom:1px solid var(--line)}
+.intro span{float:right}
+.empty{margin-top:10vh;text-align:center;color:var(--quiet)}
+@media(max-width:900px){main header,.heading,#tabs,#board{padding-inline:16px}.heading{align-items:start;flex-direction:column}#tabs{gap:12px}}
+@media(max-width:720px){body{flex-direction:column}nav{flex-direction:row;width:100%;height:52px;padding:0 12px;gap:8px}nav a,nav button{display:flex;align-items:center;width:auto}nav .logo,#theme{margin:0}nav svg{width:18px;height:18px}#drawer{left:0}aside{width:100%;height:42vh;gap:4px;padding-bottom:4px;overflow:auto}header{min-height:36px}.heading{padding-block:8px;gap:0}h1{font-size:20px;margin:0}#input{height:40px}#chat{min-height:60px}#grip{display:none}#tabs button{padding:4px 0}#tabs{gap:0 8px}#board{padding-top:12px}}

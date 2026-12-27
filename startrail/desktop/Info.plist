@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-  <key>CFBundleDisplayName</key><string>星迹 5 预览</string>
+  <key>CFBundleDisplayName</key><string>星迹研究台</string>
   <key>CFBundleExecutable</key><string>Startrail</string>
   <key>CFBundleIconFile</key><string>Startrail</string>
-  <key>CFBundleIdentifier</key><string>com.athena314159.startrail.preview</string>
+  <key>CFBundleIdentifier</key><string>com.athena314159.startrail.workbench</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>星迹 5 预览</string>
+  <key>CFBundleName</key><string>星迹研究台</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>5.0.0</string>
   <key>CFBundleVersion</key><string>1</string>

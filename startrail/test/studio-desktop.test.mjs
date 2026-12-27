@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createApp} from '../src/server/app.js';
+
+test('本地图隔离，来源限制与封面恢复',async t=>{
+  const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-images-'));
+  const runtime={dataDir,service:{}};
+  const server=createApp(runtime);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();fs.rmSync(dataDir,{recursive:true,force:true});});
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=(route,body,origin=base)=>fetch(base+route,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post('/api/studio/deliver',{approved:true})).status,403);
+  runtime.localOrigin=()=>base;
+  assert.equal((await post('/api/studio/deliver',{approved:true},'https://example.org')).status,403);
+  const {p}=await (await post('/api/studio',{type:'demo',frames:true,rev:0})).json();
+  assert.equal(p.track,'设计');
+  const uri='/covers/'+p.id+'/T-001';
+  assert.equal((await post(uri,{data:'not an image'})).status,422);
+  const data=Buffer.from('89504e470d0a1a0a','hex').toString('base64');
+  assert.equal((await post(uri,{data})).status,200);
+  assert.equal((await fetch(base+uri)).headers.get('content-type'),'image/png');
+  const db=await (await fetch(base+'/api/studio')).json();
+  assert.deepEqual(db.covers,['T-001']);
+  assert.deepEqual(db.p.trends,p.trends);
+  assert.equal((await post(uri,{data:null})).status,200);
+  assert.equal((await fetch(base+uri)).status,404);
+});
