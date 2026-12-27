@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>星迹 · 研究台</title>
+<link rel="stylesheet" href="/studio.css"></head>
+<body><nav><header><strong>✳　星迹</strong><small>5.0 预览</small></header>
+<button id="new">＋　新建研究</button><small>研究项目</small><section id="projects"></section>
+<button id="demo">体验美妆示例</button><a href="/classic">旧版与资源库 ↗</a></nav>
+<main><header><button id="toggle" aria-label="切换项目栏">☰</button><strong id="title">研究台</strong><span id="progress"></span></header>
+<section id="tabs"></section><article id="board"></article></main>
+<aside><div id="grip"></div><header><strong>研究助手</strong><small>本地规则</small></header>
+<section id="chat" aria-live="polite"></section>
+<details id="plan"><summary>检索单与导入</summary><textarea id="brief" readonly aria-label="检索单"></textarea>
+<label>导入 JSON<input type="file" id="upload" accept=".json"></label></details>
+<div id="error" role="alert"></div>
+<form><textarea id="input" aria-label="研究要求" placeholder="输入研究目标、市场和数量…" rows="3" required></textarea>
+<footer><small>订阅未连接 · 无付费回退</small><button>发送 ↑</button></footer></form></aside>
+<script type="module" src="/studio.js"></script></body></html>

@@ -102,7 +102,8 @@ test('网页接口先确认查询，再执行，并隐藏密钥', async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const page = await fetch(`${base}/`);
-    const html = await page.text();
+    assert.match(await page.text(), /研究助手/);
+    const html = await (await fetch(new URL('/classic', page.url))).text();
     assert.match(html, /热点/);
     assert.match(html, /论文\/毕设/);
     assert.match(html, /设计作业/);

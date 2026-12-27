@@ -17,7 +17,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         state = ProcessInfo.processInfo.environment["STARTRAIL_DESKTOP_HOME"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
-        } ?? support.appendingPathComponent("Startrail", isDirectory: true)
+        } ?? support.appendingPathComponent("StartrailPreview", isDirectory: true)
         super.init()
     }
 

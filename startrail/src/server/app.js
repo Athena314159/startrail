@@ -1,3 +1,4 @@
+import { studio } from '../core/studio.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -16,8 +17,11 @@ import zlib from 'node:zlib';
 
 const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ui');
 const STATIC = {
-  '/': ['index.html', 'text/html; charset=utf-8'],
-  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/classic': ['index.html', 'text/html; charset=utf-8'],
+  '/studio.js': ['studio.js', 'text/javascript; charset=utf-8'],
+  '/studio.css': ['studio.css', 'text/css; charset=utf-8'],
+  '/': ['studio.html', 'text/html; charset=utf-8'],
+  '/index.html': ['studio.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
 };
@@ -89,6 +93,13 @@ export function createApp(runtime) {
       }
       const url = new URL(req.url, 'http://127.0.0.1');
       const { pathname } = url;
+      if (pathname === '/api/studio') {
+        if (req.method === 'GET') return json(res, 200, studio(runtime.dataDir, { project: url.searchParams.get('id') }));
+        if (req.method === 'POST' && req.headers['content-type'] === 'application/json') {
+          return json(res, 200, studio(runtime.dataDir, await readBody(req, 8_000_000)));
+        }
+        return json(res, 415, { error: '需要 JSON' });
+      }
       if (req.method === 'GET' && STATIC[pathname]) {
         const [file, type] = STATIC[pathname];
         const full = path.join(uiDir, file);

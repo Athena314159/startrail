@@ -1,0 +1,58 @@
+:root{color-scheme:dark;--line:#343433;--base:#191a1c;--gold:#f1be73;--muted:#afafad}
+*{box-sizing:border-box}
+body{margin:0;display:flex;height:100vh;background:#131416;color:#efece5;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+nav,main,aside{display:flex;flex-direction:column;min-width:0}
+nav,aside{background:var(--base);padding:0 16px 20px;gap:16px}
+nav{width:200px;border-right:1px solid var(--line)}
+.fold nav{display:none}
+main,#chat,#board,#projects{flex:1;overflow:auto}
+aside{width:var(--side,328px);border-left:1px solid var(--line);position:relative}
+#grip{position:absolute;left:-4px;top:0;width:8px;height:100%;cursor:col-resize}
+header,footer,#tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{min-height:64px;justify-content:space-between;border-bottom:1px solid var(--line);font-size:16px}
+main header,#tabs{padding:0 24px}
+#progress{margin-left:auto;color:var(--gold)}
+strong,h1,h3{font-weight:600}
+small,summary,p{color:var(--muted)}
+small{font-size:12px}
+button,a,label,summary{cursor:pointer}
+button,textarea{color:inherit;font:inherit;border:none;background:none;border-radius:6px;padding:8px 12px}
+button:hover,button.active,#new,form{background:#292a2c}
+button.active,a,nav strong,summary,label,#error{color:var(--gold)}
+#projects button,nav a,nav button{text-align:left;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a{text-decoration:none}
+nav a{padding-left:12px;color:var(--muted)}
+#tabs{gap:4px;margin-top:16px}
+#board{padding:0 24px 32px;container-type:inline-size}
+.intro{max-width:620px;margin:12vh auto}
+h1{font-size:32px;margin:8px 0}
+.intro button{width:100%;display:flex;align-items:center;text-align:left;border-top:1px solid var(--line);border-radius:0;padding:16px 4px;gap:16px}
+.intro span{margin-left:auto;color:var(--gold)}
+.swatch{display:flex;align-items:end;overflow:hidden}
+.swatch i{height:100%;width:36%;transform:skew(-24deg) translateX(75%)}
+.intro .swatch{width:56px;height:40px;border-radius:4px;flex-shrink:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(184px,100%),1fr));gap:20px 12px;align-items:start}
+.card{position:relative}
+.card button:first-child{padding:0 0 8px;text-align:left;width:100%}
+.card .swatch,.card img{width:100%;display:block;height:auto;border-radius:6px}
+.card .swatch{display:flex;aspect-ratio:4/5}
+.card strong,.card small{display:block;margin:8px 4px 0;overflow-wrap:anywhere}
+.card small{margin-top:0}
+.card b,[data-remove]{position:absolute;top:8px;background:#151618df;left:8px;padding:4px 8px;font:12px/20px monospace;border-radius:4px}
+[data-remove]{left:auto;right:8px;font-size:20px}
+.evidence{grid-column:1/-1;background:var(--base);padding:16px;max-height:55vh;overflow:auto}
+.evidence div{border-top:1px solid var(--line);padding:12px 0}
+.evidence img{width:88px;vertical-align:middle;margin:4px}
+#chat p,pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#chat p{margin:0 0 20px;color:inherit}
+.user{margin-left:24px!important;padding:12px;background:#292a2c;border-radius:8px}
+textarea{width:100%;resize:none;padding:8px}
+#brief{height:120px;background:#121314;font-size:12px}
+input{max-width:100%}
+form{border:1px solid #464644;padding:8px;border-radius:12px}
+footer{justify-content:space-between}
+footer button,#copy{color:#221c14;background:var(--gold)}
+footer button:hover,#copy:hover{background:#ffd493}
+pre{font:inherit;background:var(--base);padding:20px}
+@media(max-width:1000px){nav{width:156px}aside{width:var(--side,280px)}}
+@media(max-width:760px){body{flex-direction:column}nav{width:100%;flex-direction:row;align-items:center;padding:0 8px;overflow:auto}nav>*{flex-shrink:0}nav header,nav>small{display:none}nav button,nav a{width:auto}#projects{flex:none;max-width:180px}aside{width:100%;height:42vh;gap:4px;padding-bottom:4px;overflow:auto}header{min-height:36px}#input{height:48px}#chat{min-height:60px}#grip{display:none}}
