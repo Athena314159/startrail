@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     private let files = FileManager.default
     private let state: URL
     private var window: NSWindow!
@@ -25,6 +25,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         setupMenu()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "openSkydive")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -243,6 +244,33 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             menu.addItem(withTitle: "切换全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "")
         }
         NSApp.mainMenu = main
+    }
+
+    // Only bring the installed Skydive composer forward after a user gesture.
+    // No accessibility grants, synthetic keys, or automatic submission.
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.name == "openSkydive", message.frameInfo.isMainFrame,
+              let url = message.frameInfo.request.url, isLocal(url),
+              ["/", "/index.html"].contains(url.path), message.webView === web else {
+            replyHandler(nil, "请求来源不正确")
+            return
+        }
+        let id = "com.openai.sky.dive"
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first,
+           app.activate(options: [.activateAllWindows]) {
+            replyHandler(true, nil)
+            return
+        }
+        let bundled = URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/Skydive.app")
+        guard Bundle(url: bundled)?.bundleIdentifier == id else {
+            replyHandler(false, nil)
+            return
+        }
+        NSWorkspace.shared.openApplication(at: bundled, configuration: .init()) { app, error in
+            replyHandler(app != nil && error == nil, nil)
+        }
     }
 
     private func isLocal(_ url: URL) -> Bool {

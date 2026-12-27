@@ -853,3 +853,24 @@ pre,
 }
 .roundInfo small { display: block; }
 .roundInfo { overflow-wrap: anywhere; }
+.agentAction {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.roundInfo summary, .chat details summary {
+  cursor: pointer;
+  font-size: 13px;
+  margin-block: 8px;
+}
+.chat details p { overflow-wrap: anywhere; }
+.clue {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.clue img {width:100%;border-radius:10px;}
+.clue small {color:var(--muted);}

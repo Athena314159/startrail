@@ -1,3 +1,5 @@
+import {checkVideo} from '../core/studio-youtube.js';
+import {codexPlan,planInput} from '../core/studio-codex.js';
 import { compareImages } from '../core/vision.js';
 import {deliverStudio,deliveryStatus} from '../core/studio-delivery.js';
 import { studio } from '../core/studio.js';
@@ -30,8 +32,8 @@ const STATIC = {
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
 };
 
-function workspace(runtime,action){
-  const result=studio(runtime.dataDir,action);
+function workspace(runtime,action,proposal){
+  const result=studio(runtime.dataDir,action,proposal);
   if(runtime.localOrigin && result.projects){
     result.desktop=true;
     result.frames=fs.existsSync(path.join(runtime.dataDir,'frames','1.jpg'));
@@ -104,6 +106,7 @@ async function defaultProbe(runtime) {
 
 export function createApp(runtime) {
   const service = runtime.service || createService(runtime);
+  const planning = new Set();
   return http.createServer(async (req, res) => {
     try {
       if (runtime.localOrigin) {
@@ -145,6 +148,35 @@ export function createApp(runtime) {
           });
         }
         return send(res,404,'');
+      }
+      if (pathname === '/api/studio/plan' || pathname === '/api/studio/video') {
+        if (!runtime.localOrigin || req.method !== 'POST' || req.headers.origin !== runtime.localOrigin()
+          || req.headers['content-type'] !== 'application/json') return json(res,403,{error:'仅允许本机工作台请求规划'});
+        const {project,rev,url:source}=await readBody(req,4096);
+        const current=studio(runtime.dataDir,{project});
+        if (!current.p || current.p.id!==project || current.rev!==rev)
+          return json(res,409,{error:'任务已变化，请刷新后重试。'});
+        if (pathname === '/api/studio/video') {
+          const p=current.p;
+          const clue=p.clues?.find(c=>c.platform==='YouTube' && c.url===source);
+          if(!clue||p.locked||p.paused||p.demo)return json(res,422,{error:'当前不能核对这条线索。'});
+          const meta=await checkVideo(clue.url);
+          return json(res,200,workspace(runtime,{project,rev,type:'clue.verify',url:source},meta));
+        }
+        if (planning.has(project))return json(res,409,{error:'本项目正在规划，请勿重复提交。'});
+        const input=planInput(current.p,current.plan);
+        planning.add(project);
+        const controller=new AbortController();
+        res.once('close',()=>controller.abort());
+        try {
+          const proposal=await (runtime.codexPlan || codexPlan)(input,controller.signal);
+          if(!controller.signal.aborted)return json(res,200,workspace(runtime,{project,rev,type:'agent.plan'},proposal));
+        } catch(err) {
+          if(err.status===429&&!controller.signal.aborted)
+            return json(res,200,workspace(runtime,{project,rev,type:'chat',text:'额度用尽'}));
+          throw err;
+        } finally {planning.delete(project);}
+        return;
       }
       if (pathname === '/api/studio/vision') {
         if (!runtime.localOrigin || req.method !== 'POST' || req.headers.origin !== runtime.localOrigin()

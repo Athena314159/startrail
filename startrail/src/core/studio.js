@@ -1,3 +1,4 @@
+import {videoID} from './studio-youtube.js';
 import {policy,primary,qualifies} from './research-types.js';
 import {resolveOptions,artCount,marketPresets} from './research-options.js';
 import { markets, brief, prepareBatch, finishBatch, researchPlan } from './studio-plan.js';
@@ -98,6 +99,12 @@ function https(s){
   if(u.protocol!=='https:'||u.username||u.password) fail('只接受 HTTPS 链接');
   return u;
 }
+function postURL(link,platform){
+    const u=https(link), host=hosts[platform];
+    if(platform==='YouTube'&&videoID(u))return 'https://www.youtube.com/watch?v='+videoID(u);
+    if(!Object.hasOwn(hosts,platform)||!(u.hostname===host||u.hostname.endsWith('.'+host))||u.pathname==='/') fail('请提供平台对应的原帖链接');
+    return u.origin+u.pathname.replace(/\/$/,'')+(platform==='YouTube'&&u.searchParams.has('v')?'?v='+encodeURIComponent(u.searchParams.get('v')):'');
+}
 function ingest(p,b,db){
   const history=new Set();
   if(p.options?.fresh){
@@ -107,6 +114,25 @@ function ingest(p,b,db){
     }
   }
   const job=prepareBatch(p,b);
+  if(b?.status==='lead'){
+    if(!job.id || b.query!==job.query || !Array.isArray(b.posts) || b.posts.length) fail('请核对线索对应的检索单。');
+    const url=postURL(b.url,job.platform);
+    if(p.trends.some(t=>t.posts.some(e=>e.url===url)) || p.clues?.some(c=>c.url===url)) fail('该链接已记录，请继续核查原帖。');
+    const note=typeof b.reason==='string'?b.reason.trim().slice(0,180):'';
+    (p.clues??=[]).push({url,market:job.market,platform:job.platform,note});
+    p.handoffSeq=(p.handoffSeq||0)+1;
+    say(p,'已保存一条待核线索。请补齐作者、日期和图集后再计入样本。');
+    return;
+  }
+  if(b?.status==='blocked'){
+    if(!job.id || b.query!==job.query || !Array.isArray(b.posts) || b.posts.length)fail('受阻回执须匹配本轮检索单，且 posts 为空。');
+    const reason=typeof b.reason==='string'?b.reason.trim().slice(0,140):'';
+    p.paused=true;
+    p.pauseReason='blocked';
+    p.blocked={market:job.market,platform:job.platform};
+    say(p,job.platform+' 检索受阻。'+(reason||'请检查平台访问权限。')+' 已保留原检索位置，处理后输入「继续」。');
+    return;
+  }
   if(b?.status==='quota') b={posts:[],query:job.query||'额度暂停',...b};
   if(!Array.isArray(b?.posts)||typeof b.query!=='string'||!b.query.trim()) fail('需要 query 和 posts 数组，请参考检索单。');
   const seen=new Set(p.trends.flatMap(t=>t.posts.map(e=>e.url)));
@@ -117,9 +143,7 @@ function ingest(p,b,db){
     if(r.perceptualHash!=null && (typeof r.perceptualHash!=='string'||!/^[a-f0-9]{16}$/.test(r.perceptualHash))) fail('图片指纹格式无效。');
     const capturedAt=typeof r.capturedAt==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(r.capturedAt)&&Number.isFinite(Date.parse(r.capturedAt))
       ? new Date(r.capturedAt).toISOString() : undefined;
-    const u=https(r.url), host=hosts[r.platform];
-    if(!Object.hasOwn(hosts,r.platform)||!(u.hostname===host||u.hostname.endsWith('.'+host))||u.pathname==='/') fail('请提供平台对应的原帖链接');
-    const url=u.origin+u.pathname.replace(/\/$/,'')+(r.platform==='YouTube'&&u.searchParams.has('v')?'?v='+encodeURIComponent(u.searchParams.get('v')):'');
+    const url=postURL(r.url,r.platform);
     if(seen.has(url)||history.has(url)) continue;
     if(p.options?.platforms.length&&!p.options.platforms.includes(r.platform))fail('原帖不在选定平台内。');
     if(!p.markets.includes(r.market)||!/^\d{4}-\d\d-\d\d$/.test(r.date)||r.date<p.start||r.date>p.end||date(new Date(r.date+'T12:00:00'))!==r.date) fail('证据超出本项目的市场或日期范围');
@@ -135,6 +159,7 @@ function ingest(p,b,db){
       capturedAt,perceptualHash:r.perceptualHash,checked:r.checked===true,repost:r.repost!==false,signal:typeof r.signal==='string'&&/\d/.test(r.signal)?r.signal:''});
     seen.add(url);added++;
   }
+  if(p.clues)p.clues=p.clues.filter(c=>!seen.has(c.url));
   finishBatch(p,b,job,added);
   balance(p);
   say(p,'新增 '+added+' 篇，跳过重复 '+(b.posts.length-added)+' 篇。');
@@ -250,7 +275,7 @@ function act(p,a,db){
     balance(p);
     return say(p,post[1]+' '+e.id+'。'+t.id+' 当前为'+t.state+'。');
   }
-  if(a.type==='remove'||/^(恢复(?!检索)|找回|撤销|删除|移除)/.test(s)){
+  if(a.type==='remove'||/^(恢复(?!检索|受阻平台)|找回|撤销|删除|移除)/.test(s)){
     const restore=/^(恢复|找回|撤销)/.test(s);
     const pool=p.trends.filter(t=>(t.state==='已移除')===restore);
     const code=a.id||s.match(/T-\d+/i)?.[0]?.toUpperCase();
@@ -263,12 +288,28 @@ function act(p,a,db){
     balance(p);
     return say(p,(restore?'已恢复 ':'已移除 ')+t.id+' '+t.name+'。'+(selected(p).length>p.goal?'已超额，请移除多余项。':gap(p)?'还缺 '+gap(p)+' 个'+policy(p).unit+'。':'已达到目标。'));
   }
+  if(s==='恢复受阻平台'){
+    if(!p.skipped?.length)return say(p,'没有已跳过的平台。');
+    p.skipped=[];
+    return say(p,'已恢复原平台队列，保留各自的检索位置。');
+  }
+  if(/^(换个平台|跳过受阻平台|换平台)$/.test(s)){
+    if(p.pauseReason!=='blocked'||!p.blocked)return say(p,'只有平台访问受阻时才可跳过，其他暂停仍有效。');
+    const skipped=[...(p.skipped||[]),p.blocked];
+    const trial=researchPlan({...p,skipped,paused:false},db);
+    if(!trial.next)return say(p,'限定范围内没有其他可用平台。原检索单已保留，处理后输入「继续」。');
+    p.skipped=skipped;
+    p.paused=false;
+    delete p.pauseReason;
+    delete p.blocked;
+    return say(p,'已切换到'+trial.next.market+' · '+trial.next.platform+'。输入「恢复受阻平台」可重新加入原平台。');
+  }
   if(/^(暂停|继续暂停|额度用尽|额度耗尽)/.test(s)){
     p.paused=true;
     if(s.startsWith('额度'))p.pauseReason='quota';
     return say(p,p.pauseReason==='quota'?'订阅额度已用尽。已保存进度，确认额度恢复后输入「继续」。':'已暂停，保留当前进度。输入「继续」恢复。');
   }
-  if(/^(继续|额度已恢复|恢复检索)[。！!]?$/.test(s)){p.paused=false;delete p.pauseReason;return say(p,'已恢复。原有证据与查询记录保留。');}
+  if(/^(继续|额度已恢复|恢复检索)[。！!]?$/.test(s)){p.paused=false;delete p.pauseReason;delete p.blocked;return say(p,'已恢复。原有证据与查询记录保留。');}
   if(/^(确认这批|这批可以|确认样本|确认)(?:[，, ]*选\s*\d+\s*款(?:给美术做)?)?[。！!]?$/.test(s)){
     if(selected(p).length!==p.goal) return say(p,'请先将入选数调整到 '+p.goal+' 个。');
     const production=Number.isNaN(count)?p.production:count;
@@ -285,7 +326,7 @@ function act(p,a,db){
   say(p,'已记入下一轮检索单。'+(p.focus.length?'优先 '+p.focus.join('、')+'。':'')+'已有样本未改变。');
 }
 
-export function studio(dir,a={}){
+export function studio(dir,a={},proposal=null){
   const file=path.join(dir,'studio.json');
   const db=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{rev:0,projects:[]};
   let p=db.projects.find(t=>t.id===a.project);
@@ -311,7 +352,20 @@ export function studio(dir,a={}){
       db.projects.unshift(p);
     }else{
       if(!p) fail('找不到项目');
-      act(p,a,db);
+      if(a.type==='clue.verify' && proposal){
+        const clue=p.clues?.find(c=>c.platform==='YouTube' && c.url===a.url);
+        if(!clue||p.locked||p.paused||p.demo)fail('当前不能核对这条线索。');
+        clue.meta=proposal;
+        say(p,'已核对 YouTube 标题和频道。日期、完整画面与传播证据仍待核实。');
+      }else if(a.type==='agent.plan' && proposal){
+        const plan=researchPlan(p,db);
+        if(!plan.next||plan.next.market!==proposal.market)fail('本轮检索单已更新。');
+        const old=p.ideas||[];
+        const same=old.find(i=>i.market===proposal.market&&i.notes===p.notes.length);
+        const queries=[...new Set([...proposal.queries,...(same?.queries||[])])].slice(0,24);
+        p.ideas=[{...proposal,queries,notes:p.notes.length},...old.filter(i=>i.market!==proposal.market)];
+        say(p,'ChatGPT 已为'+proposal.market+'生成 '+proposal.queries.length+' 个检索词。'+proposal.reason);
+      }else act(p,a,db);
     }
     if(p&&a.type!=='memory.import'){
       p.updated=new Date().toISOString();

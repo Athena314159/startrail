@@ -1,12 +1,13 @@
 import { enrichBatch } from '../src/ui/similarity.js';
 
-export async function request(url, body) {
+export async function request(url, body, signal) {
   const response = await fetch(
     url,
     body === undefined
       ? {}
       : {
           method: 'POST',
+          signal,
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
         },
@@ -46,6 +47,18 @@ export async function saveCover(p, t, file) {
 
 export async function parseHandoff(text, job) {
   const raw = text.trim().replace(/^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i, '$1');
+  const receipt = /^星迹-([a-f0-9]{10})\s+(受阻|线索|额度用尽)(?:\s+([\s\S]+))?$/i.exec(raw);
+  if (receipt) {
+    if (!job?.ticket || receipt[1].toLowerCase() !== job.ticket)
+      throw Error('回执不属于当前轮次，请核对检索单。');
+    const status = { 受阻: 'blocked', 线索: 'lead', 额度用尽: 'quota' }[receipt[2]];
+    const fields = (receipt[3] || '').trim().split(/\s+/);
+    const url = status === 'lead' ? fields.shift() : undefined;
+    return {
+      type: 'import',
+      batch: { query: job.query, jobId: job.id, status, posts: [], url, reason: fields.join(' ') },
+    };
+  }
   let batch;
   try {
     batch = JSON.parse(raw);
@@ -55,7 +68,7 @@ export async function parseHandoff(text, job) {
   if (!job || batch?.jobId !== job.id || batch.query !== job.query)
     throw Error('检索单编号或关键词不匹配，请核对当前轮次。');
   if (
-    batch.status !== 'quota' &&
+    !['quota', 'blocked', 'lead'].includes(batch.status) &&
     (!Array.isArray(batch.posts) ||
       (batch.done !== true && !(typeof batch.cursor === 'string' && batch.cursor.trim())))
   )

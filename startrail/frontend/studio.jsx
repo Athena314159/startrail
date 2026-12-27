@@ -34,7 +34,22 @@ function IconButton({ label, children, ...props }) {
   );
 }
 
-function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, suggest }) {
+function Assistant({
+  verifyVideo,
+  replan,
+  planning,
+  stopPlan,
+  db,
+  n,
+  ready,
+  busy,
+  send,
+  text,
+  setText,
+  show,
+  collapse,
+  suggest,
+}) {
   const p = db.p,
     plan = db.plan,
     chat = useRef(null);
@@ -42,7 +57,10 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
     {
       quota: '额度耗尽，恢复后输入「继续」。',
       exhausted: '已完成当前检索单，可增加关键词或市场。',
-      paused: '已暂停，输入「继续」恢复。',
+      paused:
+        p?.pauseReason === 'blocked'
+          ? '输入「继续」重试原平台，或输入「换个平台」保留断点。'
+          : '已暂停，输入「继续」恢复。',
     }[plan?.status] || '';
   const posts =
     p?.trends.filter((t) => t.state === '入选').flatMap((t) => t.posts.filter((e) => !e.excluded)) || [];
@@ -66,7 +84,7 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
         <Orbit className="accent" />
         <strong>研究助手</strong>
         <Chip size="sm" variant="secondary">
-          本地规则
+          {planning ? '规划中' : plan?.skill?.agent ? 'ChatGPT 规划' : '本地规则'}
         </Chip>
         {p && (
           <IconButton label="收起助手" onPress={collapse}>
@@ -97,8 +115,63 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
             <small>
               {plan.next.reason}。还缺 {plan.remaining} 个{policy(p).unit}。
             </small>
+            {plan.skill.agent && (
+              <details>
+                <summary>查看规划与核验重点</summary>
+                <p>{plan.skill.agent.queries.join(' / ')}</p>
+                <small>{plan.skill.agent.check}</small>
+              </details>
+            )}
+            {db.desktop && (
+              <div className="agentAction">
+                {planning ? (
+                  <Button size="sm" variant="secondary" onPress={stopPlan}>
+                    停止规划
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" isDisabled={busy} onPress={replan}>
+                    {plan.skill.agent ? '拓展检索词' : '用 ChatGPT 规划'}
+                  </Button>
+                )}
+                <small>
+                  {planning
+                    ? '正在分析检索方向与证据缺口…'
+                    : '按次使用 ChatGPT 登录额度，发送需求、反馈和同市场样本摘要。'}
+                </small>
+              </div>
+            )}
             <small>需本机协助 · 等待原帖回传</small>
           </div>
+        )}
+        {!!p?.clues?.length && (
+          <details>
+            <summary>待核原帖 · {p.clues.length} 条，不计入选</summary>
+            {p.clues.map((c) => (
+              <section className="clue" key={c.url}>
+                {c.meta?.cover && <img loading="lazy" src={c.meta.cover} alt="YouTube 视频封面" />}
+                <a target="_blank" rel="noopener noreferrer" href={c.url}>
+                  {c.market} · {c.platform} ↗ {c.meta?.title}
+                </a>
+                {c.meta ? <small>{c.meta.author} · 已核标题和频道，画面待核</small> : <p>{c.note}</p>}
+                {c.meta && (
+                  <details>
+                    <summary>原始回执</summary>
+                    <p>{c.note}</p>
+                  </details>
+                )}
+                {db.desktop && c.platform === 'YouTube' && !c.meta && !p.paused && !p.locked && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={busy}
+                    onPress={() => verifyVideo(c.url)}
+                  >
+                    核对 YouTube 标题和频道
+                  </Button>
+                )}
+              </section>
+            ))}
+          </details>
         )}
         {plan?.decision?.action === 'reduce' && (
           <p>已超出目标 {plan.decision.extra} 个，请先调整入选样本。</p>
@@ -135,7 +208,7 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
         )}
       </div>
       {p && !p.demo && db.brief && (
-        <Button className="plan" variant="secondary" onPress={() => show('plan')}>
+        <Button className="plan" isDisabled={busy} variant="secondary" onPress={() => show('plan')}>
           <Search />
           检索单与导入
         </Button>
@@ -185,7 +258,7 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
           </Button>
         </footer>
       </form>
-      <small className="footnote">订阅未连接 · 不启用付费调用</small>
+      <small className="footnote">订阅与已有点数 · 星迹不充值</small>
     </aside>
   );
 }
@@ -203,6 +276,28 @@ function App() {
   const [confirmed, setConfirmed] = useState({});
   const [result, setResult] = useState(null);
   const inFlight = useRef(false);
+  const [planning, setPlanning] = useState(null);
+  function verifyVideo(url) {
+    task(async () => setDB(await request('/api/studio/video', { project: p.id, rev: db.rev, url })));
+  }
+  function replan() {
+    task(async () => {
+      const controller = new AbortController();
+      setPlanning(controller);
+      try {
+        const next = await request(
+          '/api/studio/plan',
+          { project: p.id, rev: db.rev },
+          controller.signal,
+        );
+        setDB(next);
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        setPlanning(null);
+      }
+    });
+  }
   const p = db?.p;
   const n = p?.trends.filter((t) => t.state === '入选').length;
   const ready = p && !p.paused && !p.locked && n === p.goal;
@@ -246,7 +341,13 @@ function App() {
     );
     // Refreshing a stale draft must not silently select an older project.
     setDB(db && !p && !action && !id ? { ...next, p: null, brief: '', plan: null } : next);
-    if (!(panel?.name === 'plan' && action?.type === 'import' && next.plan?.next)) setPanel(null);
+    if (!(
+      panel?.name === 'plan' &&
+      action?.type === 'import' &&
+      action.batch?.status !== 'lead' &&
+      next.plan?.next
+    ))
+      setPanel(null);
     if (action?.type === 'chat' || (next.p?.id !== p?.id && (p || action || id))) setText('');
     if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
   }
@@ -460,6 +561,10 @@ function App() {
       </main>
       {assistantVisible && (
         <Assistant
+          verifyVideo={verifyVideo}
+          replan={replan}
+          planning={planning}
+          stopPlan={() => planning?.abort()}
           {...{ db, n, ready, busy, text, setText, show, suggest }}
           send={(text) => (p ? execute({ type: 'chat', text }) : submit())}
           collapse={() => setSide(false)}
@@ -529,7 +634,7 @@ function App() {
           )}
           {(name === 'plan' || name === 'memory') && (
             <Transfer
-              key={db.plan?.next?.id || name}
+              key={db.plan?.next?.ticket || name}
               memory={name === 'memory'}
               brief={db.brief}
               plan={db.plan}

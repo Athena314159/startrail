@@ -122,6 +122,10 @@ export function skillQueries(p, market, gaps = []) {
   function add(query, reason) {
     if (query && !queries.has(query)) queries.set(query, reason);
   }
+  const agent=p.ideas?.find(i=>i.market===market && i.notes===p.notes.length);
+  if(agent) {
+    for (const term of agent.queries) add(term,agent.reason);
+  }
   for (const note of [...p.notes].reverse()) {
     const additions = match(note);
     if (/^多看/.test(note) && !additions.length) continue;
@@ -139,7 +143,7 @@ export function skillQueries(p, market, gaps = []) {
     add(join(topic, ...detail, skill.expand[col], task), skill.reason);
   }
   return {
-    skill: { name, focus: skill.focus, freshness: skill.freshness, terms: [...queries.keys()] },
+    skill: { name, agent, focus: skill.focus, freshness: skill.freshness, terms: [...queries.keys()] },
     queries,
   };
 }

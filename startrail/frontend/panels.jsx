@@ -73,9 +73,9 @@ export function FilePicker({
   );
 }
 
-function Copy({ text }) {
+function Copy({ text, handoff = false, disabled = false }) {
   const [status, setStatus] = useState('');
-  function copy() {
+  async function copy() {
     const el = document.createElement('textarea');
     el.value = text;
     el.style.cssText = 'position:fixed;left:0;top:0;opacity:0';
@@ -83,7 +83,19 @@ function Copy({ text }) {
     (active.closest('[role="dialog"]') || document.body).appendChild(el);
     el.select();
     try {
-      setStatus(document.execCommand('copy') ? '已复制' : '请手动复制');
+      if (!document.execCommand('copy')) {
+        setStatus('请手动复制');
+        return;
+      }
+      setStatus('已复制');
+      if (handoff && window.webkit?.messageHandlers?.openSkydive) {
+        try {
+          const active = await window.webkit.messageHandlers.openSkydive.postMessage(null);
+          setStatus(active ? '已复制，粘贴后发送' : '请手动打开 Skydive');
+        } catch {
+          setStatus('请手动打开 Skydive');
+        }
+      }
     } finally {
       el.remove();
       active.focus();
@@ -91,9 +103,14 @@ function Copy({ text }) {
     }
   }
   return (
-    <Button size="sm" variant="secondary" onPress={copy}>
+    <Button size="sm" variant={handoff ? 'primary' : 'secondary'} isDisabled={disabled} onPress={copy}>
       {status === '已复制' ? <Check /> : <CopyIcon />}
-      {status || '复制内容'}
+      {status ||
+        (handoff
+          ? window.webkit?.messageHandlers?.openSkydive
+            ? '复制并打开 Skydive'
+            : '复制给 Skydive'
+          : '复制内容')}
     </Button>
   );
 }
@@ -285,15 +302,14 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
   ) : (
     <>
       <p>
-        需本机协助。星迹无法监测 Skydive 余额，订阅用完可能继续消耗点数。无法确认仅使用订阅时，请勿启动
-        Skydive。
+        在 Skydive
+        粘贴并发送检索单，保持此窗口打开。它可以把原帖、待核线索或受阻原因填回下方。请核对回传内容。
       </p>
-      <p>
-        将本轮检索单交给本机 Skydive，回填结果或导入文件。未达标时这里会显示下一轮。若额度耗尽，请停止
-        Skydive，关闭此窗口并在右侧输入「额度用尽」。
-      </p>
+      <small>
+        可使用订阅和已有点数。星迹不购买点数、不调整充值设置。需要中止时请在 Skydive 停止任务。
+      </small>
       <div className="row wrap">
-        <Copy text={brief} />
+        <Copy text={brief} handoff disabled={busy} />
         <FilePicker
           id="upload"
           multiple
@@ -330,7 +346,7 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
       <textarea
         id="batch-result"
         rows={4}
-        placeholder="粘贴包含 jobId 和 query 的 JSON"
+        placeholder={'等待星迹-' + plan.next.ticket + ' 回执或本轮 JSON'}
         value={value}
         onChange={(e) => setValue(e.target.value)}
       />
