@@ -20,12 +20,15 @@ const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const electronVersion = json('node_modules/electron/package.json').version;
 const checksums = json('node_modules/electron/checksums.json');
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
-const name = '星迹研究台';
+const host = process.env.STARTRAIL_PACKAGE_HOST;
+if (host && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/.test(host)) throw Error('请使用 SSH 别名');
+const name = host ? '星迹研究台 云端' : '星迹研究台';
 try {
   const dir = join(temporary, 'app');
   mkdirSync(dir);
   for (const item of ['src', 'desktop/electron', 'library'])
     cpSync(item, join(dir, item), { recursive: true });
+  if (host) writeFileSync(join(dir, 'desktop/electron/cloud-host'), host);
   writeFileSync(
     join(dir, 'package.json'),
     JSON.stringify({
@@ -90,7 +93,7 @@ try {
       platform: target,
       electronVersion,
       electronZipDir: existsSync(cache) ? zipDir : undefined,
-      appBundleId: 'com.startrail.workbench.desktop',
+      appBundleId: host ? 'com.startrail.workbench.cloud' : 'com.startrail.workbench.desktop',
       appVersion: '5.0.0',
       overwrite: true,
       asar: true,

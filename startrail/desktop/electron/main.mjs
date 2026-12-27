@@ -1,5 +1,5 @@
 import { app, BrowserWindow, Menu, dialog, shell } from 'electron';
-import { existsSync, mkdirSync, cpSync } from 'node:fs';
+import { existsSync, mkdirSync, cpSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { createRuntime } from '../../src/runtime.js';
@@ -7,8 +7,14 @@ import { openCloud } from '../../src/server/cloud.js';
 import { createApp } from '../../src/server/app.js';
 import { secure, createCenter } from './center.mjs';
 
+// Cloud builds carry only a local SSH alias. Authentication stays with OpenSSH.
+const hostFile = join(import.meta.dirname, 'cloud-host');
+const cloudHost =
+  process.env.STARTRAIL_CLOUD_SSH ||
+  (app.isPackaged && existsSync(hostFile) ? readFileSync(hostFile, 'utf8').trim() : '');
 const state = resolve(
-  process.env.STARTRAIL_DESKTOP_HOME || join(app.getPath('appData'), 'StartrailWorkbench'),
+  process.env.STARTRAIL_DESKTOP_HOME ||
+    join(app.getPath('appData'), cloudHost ? 'StartrailCloudWorkbench' : 'StartrailWorkbench'),
 );
 const userData = join(state, 'Desktop');
 mkdirSync(userData, { recursive: true, mode: 0o700 });
@@ -40,8 +46,8 @@ async function start() {
   if (!existsSync(libraryDir))
     cpSync(resolve(import.meta.dirname, '../../library'), libraryDir, { recursive: true });
   const runtime = createRuntime({ cwd: state, dataDir: join(state, 'data') });
-  if (process.env.STARTRAIL_CLOUD_SSH) {
-    runtime.cloud = openCloud(process.env.STARTRAIL_CLOUD_SSH, {
+  if (cloudHost) {
+    runtime.cloud = openCloud(cloudHost, {
       acceptance: process.env.STARTRAIL_ACCEPTANCE === '1',
     });
     app.on('before-quit', () => runtime.cloud.close());
@@ -54,7 +60,7 @@ async function start() {
   const origin = 'http://127.0.0.1:' + server.address().port;
   runtime.localOrigin = () => origin;
   const win = new BrowserWindow({
-    title: '星迹研究台',
+    title: cloudHost ? '星迹研究台 · 云端' : '星迹研究台',
     width: 1420,
     height: 940,
     minWidth: 1000,

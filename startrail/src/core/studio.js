@@ -131,10 +131,11 @@ function ingest(p,b,db){
     if(!job.id || b.query!==job.query || !Array.isArray(b.posts) || b.posts.length)fail('受阻回执须匹配本轮检索单，且 posts 为空。');
     if(accountCenter()){
       suspendPlatform(p,job);
+      if(b.unavailable===true)(p.unavailable??=[]).push(job.platform);
       const next=activeSheet(p);
-      say(p,job.platform+' 等待登录或验证，已保留原检索位置。'+(next
+      say(p,job.platform+(b.unavailable===true?' 官网暂时无法访问，':' 等待登录或验证，')+'已保留原检索位置。'+(next
         ? '当前检索单已切换到'+next.market+' · '+next.platform+'。'
-        : '其他渠道暂无可执行任务。完成验证后将恢复检索单。'));
+        : '其他渠道暂无可执行任务。恢复访问后可输入「重试 '+job.platform+'」。'));
       return;
     }
     const reason=typeof b.reason==='string'?b.reason.trim().slice(0,140):'';

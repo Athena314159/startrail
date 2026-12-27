@@ -150,3 +150,12 @@ test('未识别官网状态时允许从右侧指定平台重试，保留在途�
   c.chat('额度用尽');
   assert.equal(c.chat('重试 Instagram').plan.status,'quota');
 });
+
+test('官网访问失败保留断点，切换后按平台重试，避免误报为验证',t=>{
+ const c=scenario(t);
+ const next=c.batch({status:'blocked',unavailable:true});
+ assert.deepEqual(next.p.unavailable,['Instagram']);
+ assert.equal(next.plan.next.platform,'TikTok');
+ assert.match(next.p.chat.at(-1).text,/无法访问/);
+ assert.deepEqual(c.chat('重试 Instagram').p.unavailable,[]);
+});

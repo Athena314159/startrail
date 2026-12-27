@@ -380,7 +380,7 @@ function App() {
     let ready = false;
     await task(async () => {
       // Only a fresh status from this specific open can suspend a platform.
-      // Loading errors, old directory entries, and partial receipts must not
+      // Old directory entries, and partial receipts must not
       // advance the queue or replace an already typed response.
       let status;
       const stop = window.startrail.onAccount((account) => {
@@ -391,10 +391,16 @@ function App() {
       } finally {
         stop();
       }
-      if (!ready && emptyReceipt && ['login', 'challenge'].includes(status)) {
+      if (!ready && emptyReceipt && ['login', 'challenge', 'error'].includes(status)) {
         await sync({
           type: 'import',
-          batch: { jobId: job.id, query: job.query, status: 'blocked', posts: [] },
+          batch: {
+            jobId: job.id,
+            query: job.query,
+            status: 'blocked',
+            unavailable: status === 'error',
+            posts: [],
+          },
         });
       }
     });
@@ -445,7 +451,16 @@ function App() {
       // An access checkpoint never needs the free-form explanation or page contents.
       const { query, jobId, posts } = action.batch;
       if (!Array.isArray(posts) || posts.length) throw Error('受阻回执不能包含原帖。');
-      action = { type: 'import', batch: { query, jobId, status: 'blocked', posts: [] } };
+      action = {
+        type: 'import',
+        batch: {
+          query,
+          jobId,
+          status: 'blocked',
+          unavailable: action.batch.unavailable === true,
+          posts: [],
+        },
+      };
     }
     const next = await request(
       '/api/studio?id=' + (id || ''),
@@ -463,7 +478,10 @@ function App() {
     if (next.p?.id !== p?.id) accounts.close();
     if (action?.type === 'import' && action.batch?.status === 'blocked') {
       const platform = db.plan?.next?.platform;
-      if (pendingAccounts(next.p).includes(platform)) openAccount(platform, 'browse');
+      if (action.batch.unavailable) {
+        setSide(true);
+        if (!next.plan?.next) setPanel(null);
+      } else if (pendingAccounts(next.p).includes(platform)) openAccount(platform, 'browse');
     }
     if (action?.type === 'chat' || (next.p?.id !== p?.id && (p || action || id))) setText('');
     if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);

@@ -16,9 +16,7 @@ export function checkpointMatches(a, b) {
 export function suspendPlatform(p, job) {
   (p.authPending ??= []).push(job.platform);
   const { market, platform, query, cursor } = job;
-  p.authCheckpoints = (p.authCheckpoints || []).filter(
-    (c) => !checkpointMatches(c, job),
-  );
+  p.authCheckpoints = (p.authCheckpoints || []).filter((c) => !checkpointMatches(c, job));
   p.authCheckpoints.push({ market, platform, query, cursor });
   delete p.inFlight;
   // Page count stays unchanged. Invalidate the stale pre-login receipt anyway.
@@ -37,6 +35,7 @@ export function waitingFor(p, platform) {
 // recovered work. A new sheet or a completed page releases this reservation.
 export function restorePlatform(p, platform, current) {
   if (current) p.inFlight = current;
+  if (p.unavailable) p.unavailable = p.unavailable.filter((name) => name !== platform);
   p.authPending = (p.authPending || []).filter((name) => name !== platform);
   if (p.pauseReason === 'blocked' && p.blocked?.platform === platform) {
     delete p.blocked;
@@ -48,9 +47,7 @@ export function restorePlatform(p, platform, current) {
 export function finishCheckpoint(p, job) {
   delete p.inFlight;
   if (p.authCheckpoints)
-    p.authCheckpoints = p.authCheckpoints.filter(
-      (c) => !checkpointMatches(c, job),
-    );
+    p.authCheckpoints = p.authCheckpoints.filter((c) => !checkpointMatches(c, job));
 }
 
 // Re-evaluate after changes in market, quantity, or queue availability. Never
@@ -61,11 +58,7 @@ export function updateAuthPause(p, queue) {
     p.paused = false;
   }
   if (!p.authPending?.length || p.paused || p.locked || p.demo) return;
-  if (
-    queue(p).next ||
-    p.trends.filter((t) => t.state === '入选').length >= p.goal
-  )
-    return;
+  if (queue(p).next || p.trends.filter((t) => t.state === '入选').length >= p.goal) return;
   // A waiting platform outside the current market must not mask exhaustion.
   if (queue({ ...p, authPending: [] }).next) {
     p.paused = true;

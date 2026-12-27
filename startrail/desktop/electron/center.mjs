@@ -56,6 +56,7 @@ export function createCenter(win, origin, dir, openSkydive) {
   const describe = (r) => ({
     platform: r.platform,
     status: r.status,
+    httpError: r.httpError || undefined,
     saved: r.platform === instagram && vault.saved,
     automatic: r.platform === instagram && vault.automatic,
   });
@@ -81,10 +82,11 @@ export function createCenter(win, origin, dir, openSkydive) {
     r.external?.close();
     if (r.view && !r.view.webContents.isDestroyed()) r.view.webContents.close();
     r.view = null;
+    r.httpError = null;
   }
   function check(r) {
     const wc = r.view?.webContents;
-    if (wc && !wc.isDestroyed() && official(r.platform, wc.getURL()))
+    if (!r.httpError && wc && !wc.isDestroyed() && official(r.platform, wc.getURL()))
       wc.send('official:check', r.platform);
   }
   function remote(r) {
@@ -106,15 +108,30 @@ export function createCenter(win, origin, dir, openSkydive) {
         });
       return deny();
     });
+    // Chromium treats HTTP error documents as navigations, including /accounts/login/.
+    wc.on('did-navigate', (_event, _url, status) => {
+      if (r.view !== view) return;
+      r.httpError = status >= 400 ? status : null;
+      if (r.httpError) {
+        r.pair = null;
+        update(r, 'error');
+      }
+    });
     wc.on('dom-ready', () => check(r));
     wc.on('did-navigate-in-page', (_e, _url, main) => {
       if (main) check(r);
     });
     wc.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) r.status = 'unknown';
+      if (r.view === view && details.isMainFrame && !details.isSameDocument) {
+        r.status = 'unknown';
+        r.httpError = null;
+      }
     });
     wc.on('did-fail-load', (_e, code, _desc, _url, main) => {
-      if (main && code !== -3) update(r, 'error');
+      if (r.view === view && main && code !== -3) {
+        r.pair = null;
+        update(r, 'error');
+      }
     });
     return view;
   }
@@ -233,6 +250,7 @@ export function createCenter(win, origin, dir, openSkydive) {
     if (
       !r ||
       !r.parent ||
+      r.httpError ||
       !official(r.platform, event.senderFrame.url) ||
       !['unknown', 'login', 'challenge', 'connected'].includes(status)
     )

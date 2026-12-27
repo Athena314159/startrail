@@ -112,6 +112,17 @@ if (!process.versions.electron) {
         vault.clear();
         console.log('PASS one automatic login after expiry, no repeated attempt on verification');
       }
+      profile.protocol.unhandle('https');
+      profile.protocol.handle(
+        'https',
+        () => new Response(fake, { status: 400, headers: { 'Content-Type': 'text/html' } }),
+      );
+      await site.loadURL('https://www.instagram.com/accounts/login/');
+      await delay(1200);
+      const failure = await page('window.startrail.accounts().then(rows=>rows[0])');
+      assert.equal(failure.status, 'error');
+      assert.equal(failure.httpError, 400);
+      console.log('PASS HTTP 400 is not a login prompt');
       const image = nativeImage
         .createFromBitmap(Buffer.alloc(16 * 16 * 4, 255), { width: 16, height: 16 })
         .toPNG()

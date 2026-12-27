@@ -137,7 +137,9 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
       ? '额度已用尽'
       : p.paused
         ? p.pauseReason === 'auth'
-          ? '等待验证'
+          ? p.unavailable?.length
+            ? '等待平台恢复'
+            : '等待验证'
           : '暂停中'
         : p.locked
           ? '已确认'

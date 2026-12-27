@@ -155,7 +155,13 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
           <KeyRound className="accent" />
         )}
         <strong>账号管理</strong>
-        {platform && <small role="status">{labels[directory[platform]?.status] || '未检查'}</small>}
+        {platform && (
+          <small role="status">
+            {directory[platform]?.httpError
+              ? '访问失败 · HTTP ' + directory[platform].httpError
+              : labels[directory[platform]?.status] || '未检查'}
+          </small>
+        )}
         <Button isIconOnly variant="ghost" aria-label="关闭账号管理" onPress={close}>
           <X />
         </Button>
@@ -168,12 +174,13 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
             const account = directory[name];
             const verify = pending.includes(name) || account?.status === 'challenge';
             const manage = account?.saved || account?.status === 'connected';
-            const action = verify ? '验证' : manage ? '管理' : '连接';
+            const failed = db.p?.unavailable?.includes(name) || account?.status === 'error';
+            const action = failed ? '重试' : verify ? '验证' : manage ? '管理' : '连接';
             return (
               <div className="accountRow" key={name}>
                 <strong>{name}</strong>
                 <small className={verify ? 'accent' : ''}>
-                  {verify ? '待验证' : labels[account?.status] || '未检查'}
+                  {failed ? '访问失败' : verify ? '待验证' : labels[account?.status] || '未检查'}
                 </small>
                 <Button
                   size="sm"
@@ -192,7 +199,9 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
           <div className="accountHint">
             {pending.includes(platform) && (
               <div className="row">
-                <strong>{platform} 等待验证</strong>
+                <strong>
+                  {platform} {db.p?.unavailable?.includes(platform) ? '访问失败' : '等待验证'}
+                </strong>
                 <small>
                   已入选 {n} / {db.p.goal}
                 </small>
@@ -222,13 +231,13 @@ export function PendingAccounts({ db, open }) {
   if (!pending.length) return null;
   return (
     <section className="pendingAccounts">
-      <strong>等待平台验证</strong>
+      <strong>待恢复的平台</strong>
       <p>已保留检索位置。若验证后未自动恢复，可输入「重试 {pending[0]}」。</p>
       <div className="row wrap">
         {pending.map((name) => (
           <Button key={name} size="sm" variant="secondary" onPress={() => open(name, 'browse')}>
             <KeyRound />
-            验证 {name}
+            {db.p.unavailable?.includes(name) ? '重试' : '验证'} {name}
           </Button>
         ))}
       </div>
