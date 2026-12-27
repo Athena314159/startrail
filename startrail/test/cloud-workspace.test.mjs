@@ -10,6 +10,7 @@ import { createApp } from '../src/server/app.js';
 import { createRuntime } from '../src/runtime.js';
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
+import { draft, audit } from '../src/ui/reports.js';
 
 const create = {
   type: 'new',
@@ -71,22 +72,26 @@ test('桌面云端模式走同一项目接口，拒绝非同源请求，不把�
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   runtime.localOrigin = () => origin;
-  t.after(() => server.close());
-  const url = origin + '/api/studio';
-  const post = (o) =>
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: o },
-      body: JSON.stringify(create),
-    });
-  assert.equal((await post('http://example.com')).status, 403);
-  const db = await (await post(origin)).json();
-  assert.equal(db.cloud, true);
-  assert.equal(db.desktop, true);
-  assert.equal(db.p.goal, 50);
-  assert.equal((await post(origin)).status, 409);
-  assert.equal((await (await fetch(url)).json()).p.id, db.p.id);
-  assert.equal(existsSync(join(dir, 'studio.json')), false);
+  try {
+    const url = origin + '/api/studio';
+    const post = (o) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: o },
+        body: JSON.stringify(create),
+      });
+    assert.equal((await post('http://example.com')).status, 403);
+    const db = await (await post(origin)).json();
+    assert.equal(db.cloud, true);
+    assert.equal(db.desktop, true);
+    assert.equal(db.p.goal, 50);
+    assert.equal((await post(origin)).status, 409);
+    assert.equal((await (await fetch(url)).json()).p.id, db.p.id);
+    assert.equal(existsSync(join(dir, 'studio.json')), false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    runtime.store.close();
+  }
 });
 test('SSH 中断后不重放写入，下一次读取重建连接', async () => {
   assert.throws(() => openCloud('-oProxyCommand=invalid'));
@@ -111,4 +116,46 @@ test('SSH 中断后不重放写入，下一次读取重建连接', async () => {
   assert.equal(connects, 1);
   assert.deepEqual(await remote.workspace({}), { rev: 0 });
   remote.close();
+});
+
+test('50 个分组去重、剔除补量和两份离线报告复核', async (t) => {
+  const { run } = setup(t);
+  let db = run(create);
+  const send = async (action) => (db = run({ ...action, project: db.p.id, rev: db.rev }));
+  const group = (i) =>
+    Array.from({ length: i === 1 ? 8 : 3 }, (_, j) => ({
+      trend: '模拟组' + i,
+      market: '日本',
+      date: db.p.end,
+      author: '模拟作者' + j,
+      work: 'fixture' + i + 'x' + j,
+      checked: true,
+      signal: '模拟数 100',
+      repost: false,
+      platform: 'Instagram',
+      url: 'https://www.instagram.com/p/startrail-fixture-' + i + '-' + j,
+      images: ['https://example.invalid/fixture.png'],
+    }));
+  const batch = (posts) =>
+    send({
+      type: 'import',
+      batch: { jobId: db.plan.next.id, query: db.plan.next.query, posts, cursor: 'page-' + db.rev },
+    });
+  await batch([...Array.from({ length: 50 }, (_, i) => group(i + 1)).flat(), ...group(1)]);
+  assert.equal(db.plan.status, 'complete');
+  assert.equal(db.p.trends[0].posts.length, 8);
+  assert.equal(db.p.trends.length, 50);
+  await send({ type: 'chat', text: '移除 T-002' });
+  assert.equal(db.plan.remaining, 1);
+  assert.ok(db.plan.next.cursor);
+  await batch([...group(2), ...group(51)]);
+  assert.equal(db.plan.status, 'complete');
+  const v = await send({ type: 'chat', text: '确认这批，选 2 款' });
+  const sample = v.p.versions.at(-1);
+  assert.equal(sample.samples.length, 50);
+  assert(!sample.samples.some((t) => t.id === 'T-002'));
+  assert.deepEqual(audit(v.p, sample), []);
+  const report = draft(v.p, sample, '竞品调研', 0);
+  assert.equal(report.match(/^\| E-/gm).length, 155);
+  assert(draft(v.p, sample, '美术 PRD', 0).includes('A-001'));
 });
