@@ -1,3 +1,5 @@
+import {primary,typeNames} from './research-types.js';
+import {validMarket} from './research-options.js';
 import { createLocalIndex } from './index/local.js';
 
 const format = 'startrail.preference.v1';
@@ -14,7 +16,7 @@ export function exportMemory(db) {
       const markets = new Set(t.posts.filter(e => !e.excluded).map(e => e.market));
       for (const market of markets) signals.push({ name: t.name, market, decision, trend: t.id });
     }
-    return { source: p.id, scene: p.scene, track: p.track, revision: p.memoryRev || 0,
+    return { source: p.id, kind:primary(p), scene: p.scene, track: p.track, direction:p.track==="自定义"?p.direction:undefined, revision: p.memoryRev || 0,
       updated: p.updated || p.end, signals };
   });
   return { format, projects };
@@ -28,20 +30,21 @@ export function importMemory(db, bundle) {
   for (const snapshot of bundle.projects) {
     if (!snapshot || !Array.isArray(snapshot.signals)) invalid();
     const { source, scene, track, revision, updated } = snapshot;
-    if (!/^[a-f0-9-]{36}$/.test(source) || typeof source !== 'string' ||
+    if (!typeNames.includes(snapshot.kind??'趋势发现')||!/^[a-f0-9-]{36}$/.test(source) || typeof source !== 'string' ||
       !['通用','创意','日常','通勤','节日'].includes(scene) ||
-      !['美妆','网络热点','设计'].includes(track) || !Number.isSafeInteger(revision) || revision < 0 ||
+      !['美妆','网络热点','设计','自定义'].includes(track) ||
+      (track==='自定义' && (typeof snapshot.direction!=='string'||!snapshot.direction||snapshot.direction.length>100)) || !Number.isSafeInteger(revision) || revision < 0 ||
       typeof updated !== 'string' || !Number.isFinite(Date.parse(updated))) invalid();
     if (own.has(source) || incoming.get(source)?.revision >= revision) continue;
     const signals = snapshot.signals.map(signal => {
       if (!signal) invalid();
       const { name, market, decision, trend } = signal;
       if (typeof name !== 'string' || !name.trim() || name.length > 256 || /[\r\n]/.test(name) ||
-        typeof market !== 'string' || !/^[\p{Script=Han}]{1,12}$/u.test(market) ||
+        !validMarket(market) ||
         typeof trend !== 'string' || !/^T-\d+$/.test(trend) || !['approved','removed'].includes(decision)) invalid();
       return { name, market, decision, trend };
     });
-    incoming.set(source, { source, scene, track, revision, updated, signals });
+    incoming.set(source, { source, kind:snapshot.kind??'趋势发现', scene, track, direction: track==='自定义'?snapshot.direction:undefined, revision, updated, signals });
     changed++;
   }
   db.team = [...incoming.values()];
@@ -53,8 +56,8 @@ export function recall(db, p) {
   const index = createLocalIndex();
   const records = [];
   const projects = [...exportMemory(db).projects, ...(db.team || [])];
-  for (const { source, track, scene, updated, signals } of projects) {
-    if (source === p.id || track !== p.track || scene !== p.scene) continue;
+  for (const { source, kind, track, direction, scene, updated, signals } of projects) {
+    if (source === p.id || (kind??'趋势发现')!==primary(p) || track !== p.track || (track==='自定义' && direction!==p.direction) || scene !== p.scene) continue;
     for (const row of signals) {
       if (!p.markets.includes(row.market)) continue;
       const id = String(records.length);
@@ -76,7 +79,7 @@ export function recallSources(db, p, job) {
   const seen = new Set(p.trends.flatMap(t => t.posts.map(e => e.url)));
   for (const other of db.projects) {
     if (other.id === p.id || other.demo || !other.locked ||
-        other.track !== p.track || other.scene !== p.scene) continue;
+        primary(other)!==primary(p) || other.track !== p.track || (p.track==='自定义' && other.direction!==p.direction) || other.scene !== p.scene) continue;
     const snapshot = other.versions.at(-1);
     for (const trend of snapshot?.samples || []) {
       for (const post of trend.posts) {

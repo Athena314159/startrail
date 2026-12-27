@@ -1,3 +1,5 @@
+import {policy,primary,qualifies} from './research-types.js';
+import {resolveOptions,artCount,marketPresets} from './research-options.js';
 import { markets, brief, prepareBatch, finishBatch, researchPlan } from './studio-plan.js';
 import { exportMemory, importMemory } from './studio-memory.js';
 import fs from 'node:fs';
@@ -13,15 +15,15 @@ const matchingMarkets = text => Object.keys(markets).filter(m=>text.includes(m))
 const selected = p => p.trends.filter(t=>t.state==='入选');
 const gap = p => Math.max(0,p.goal-selected(p).length);
 const say = (p,text,user=false) => p.chat.push({text,user});
-function check(t){
+function check(t,p){
   const originals = t.posts.filter(e=>!e.repost&&!e.excluded);
   t.authors = unique(originals.map(e=>key(e.author))).length;
   t.works = unique(originals.map(e=>key(e.work))).length;
-  t.ready = t.authors>=3 && t.works>=3 && originals.some(e=>e.signal) && t.posts.every(e=>e.excluded||e.checked);
+  t.ready = qualifies(p,t.authors,t.works,originals.some(e=>e.signal)) && t.posts.every(e=>e.excluded||e.checked);
 }
 function balance(p){
   for(const t of p.trends){
-    check(t);
+    check(t,p);
     if(t.state!=='已移除' && !t.ready) t.state='潜在';
   }
   for(const t of p.trends){
@@ -49,22 +51,31 @@ function setMarkets(p, next){
   }
   balance(p);
 }
-function create(text,demo){
-  if(/论文检索|学术检索|毕业论文|论文研究|搜索论文|搜索.*篇论文/.test(text)) fail('本工作台支持美妆、设计和网络热点，暂不支持论文检索。');
-  const goal=Number(text.match(/(\d+)\s*(?:个|款|组|种|条)/)?.[1]);
-  if(/上月|上个月|去年|上周|本周|季度|\d+月/.test(text)) fail('预览版仅支持本月或近 N 天，请调整时间范围。');
-  if(!Number.isSafeInteger(goal)||goal<1) fail('请写明趋势数量，例如「本月日本美妆 20 个趋势」。');
+function create(text,demo,options){
+  const resolved=options?resolveOptions(options):null;
+  if(resolved){
+    const {direction,markets,goal}=resolved;
+    text=text.trim()||[direction,markets.join('、'),goal+' 个'+policy(resolved).unit].join(' · ');
+  }
+  if(/论文检索|学术检索|毕业论文|论文研究|搜索论文|搜索.*篇论文/.test(text+(resolved?.direction||""))) fail('本工作台支持美妆、设计和网络热点，暂不支持论文检索。');
+  const goal=resolved?.goal??Number(text.match(/(\d+)\s*(?:个|款|组|种|条)/)?.[1]);
+  if(!resolved&&/上月|上个月|去年|上周|本周|季度|\d+月/.test(text)) fail('预览版仅支持本月或近 N 天，请调整时间范围。');
+  if(!Number.isSafeInteger(goal)||goal<1) fail('请写明调研数量，例如「本月日本美妆 20 个趋势」。');
   const now=new Date(), start=new Date(now);
   const days=text.match(/近\s*(\d+)\s*天/);
-  if(days && (+days[1]<1||+days[1]>3650)) fail('请指定近 1 到 3650 天的范围。');
+  if(!resolved && days && (+days[1]<1||+days[1]>3650)) fail('请指定近 1 到 3650 天的范围。');
   if(days) start.setDate(now.getDate()-Number(days[1])+1);
   else start.setDate(1);
   const scope=matchingMarkets(text);
   const track=/美妆|妆|腮红|唇|眼影|眉笔|口红|睫毛|粉底|makeup/i.test(text)?'美妆':/设计|拼图|模板/.test(text)?'设计':'网络热点';
   const p={id:randomUUID(),demo,prompt:text,goal,track,scene:text.match(/节日|日常|通勤|创意/)?.[0]||'通用',
     markets:scope.length?scope:Object.keys(markets),focus:[],start:date(start),end:date(now),chat:[],notes:[],history:[],trends:[],seq:0,versions:[]};
+  if(resolved){
+    Object.assign(p,resolved);
+    p.production=artCount(text);
+  }
   say(p,text,true);
-  say(p,[track,p.start+' 至 '+p.end,p.markets.join('、'),goal+' 个独立趋势'].join(' · '));
+  say(p,[p.direction||track,primary(p),...(p.options?.extra||[]),p.start+' 至 '+p.end,p.markets.join('、'),goal+' 个独立'+policy(p).unit,...(p.production?['制作 '+p.production+' 款']:[])].join(' · '));
   if(demo){
     p.frames=track==='设计';
     const names=p.frames?['逆光特写','高空都市','框景与倒影','花瓣叙事','暮色剪影','雪原远景','深海异境','冷暖对话','留白构图']:['冰蓝眼妆','杏桃晒红','莓果玻璃唇','银箔眼线','柔雾奶茶妆','青柠下眼影','珍珠点妆','玫瑰烟熏','珊瑚亮唇'];
@@ -87,7 +98,14 @@ function https(s){
   if(u.protocol!=='https:'||u.username||u.password) fail('只接受 HTTPS 链接');
   return u;
 }
-function ingest(p,b){
+function ingest(p,b,db){
+  const history=new Set();
+  if(p.options?.fresh){
+    for(const q of db.projects){
+      if(q.demo||q.id===p.id||!q.locked||q.track!==p.track||primary(p)!==primary(q))continue;
+      for(const t of q.versions.at(-1).samples)for(const e of t.posts)if(p.markets.includes(e.market))history.add(e.url);
+    }
+  }
   const job=prepareBatch(p,b);
   if(b?.status==='quota') b={posts:[],query:job.query||'额度暂停',...b};
   if(!Array.isArray(b?.posts)||typeof b.query!=='string'||!b.query.trim()) fail('需要 query 和 posts 数组，请参考检索单。');
@@ -102,12 +120,18 @@ function ingest(p,b){
     const u=https(r.url), host=hosts[r.platform];
     if(!Object.hasOwn(hosts,r.platform)||!(u.hostname===host||u.hostname.endsWith('.'+host))||u.pathname==='/') fail('请提供平台对应的原帖链接');
     const url=u.origin+u.pathname.replace(/\/$/,'')+(r.platform==='YouTube'&&u.searchParams.has('v')?'?v='+encodeURIComponent(u.searchParams.get('v')):'');
-    if(seen.has(url)) continue;
+    if(seen.has(url)||history.has(url)) continue;
+    if(p.options?.platforms.length&&!p.options.platforms.includes(r.platform))fail('原帖不在选定平台内。');
     if(!p.markets.includes(r.market)||!/^\d{4}-\d\d-\d\d$/.test(r.date)||r.date<p.start||r.date>p.end||date(new Date(r.date+'T12:00:00'))!==r.date) fail('证据超出本项目的市场或日期范围');
     if(!Array.isArray(r.images)||!r.images.length) fail('请提供完整图集');
     let t=p.trends.find(t=>key(t.name)===key(r.trend)||t.aliases?.includes(key(r.trend))||t.posts.some(e=>key(e.work)===key(r.work)));
     if(!t){t={name:r.trend,id:id('T',p.trends.length+1+(p.merged||0)),posts:[]};p.trends.push(t);}
-    t.posts.push({id:id('E',++p.seq),url,images:r.images.map(s=>https(s).href),date:r.date,market:r.market,platform:r.platform,author:r.author,work:r.work,
+    const findings={};
+    for(const k of [primary(p),...(p.options?.extra||[])]){
+      const note=r.findings?.[k];
+      if(typeof note==='string' && note.trim())findings[k]=note.trim().slice(0,1000);
+    }
+    t.posts.push({findings,id:id('E',++p.seq),url,images:r.images.map(s=>https(s).href),date:r.date,market:r.market,platform:r.platform,author:r.author,work:r.work,
       capturedAt,perceptualHash:r.perceptualHash,checked:r.checked===true,repost:r.repost!==false,signal:typeof r.signal==='string'&&/\d/.test(r.signal)?r.signal:''});
     seen.add(url);added++;
   }
@@ -115,7 +139,7 @@ function ingest(p,b){
   balance(p);
   say(p,'新增 '+added+' 篇，跳过重复 '+(b.posts.length-added)+' 篇。');
 }
-function act(p,a){
+function act(p,a,db){
   const s=String(a.text||'').trim();
   if(!['chat','remove','import'].includes(a.type)) fail('不支持的工作台操作');
   if(a.type==='chat') say(p,s,true);
@@ -137,8 +161,8 @@ function act(p,a){
     }
     return say(p,'当前为本地草稿。可输入「制作 2 款」「备注 …」或「重新筛选」。未连接飞书，不会自动发布。');
   }
-  if(a.type==='import') return ingest(p,a.batch);
-  const target=s.match(/^(?:将|把)?(?:目标|趋势数量|数量)(?:改为|改成|调整为|设为)\s*(\d+)\s*(?:个|款|组|种|条)?[。！!]?$/);
+  if(a.type==='import') return ingest(p,a.batch,db);
+  const target=s.match(/^(?:将|把)?(?:目标|调研数量|趋势数量|数量)(?:改为|改成|调整为|设为)\s*(\d+)\s*(?:个|款|组|种|条)?[。！!]?$/);
   if(target){
     const n=Number(target[1]);
     if(n<1||!Number.isSafeInteger(n)) return say(p,'请输入大于零的整数。');
@@ -147,7 +171,9 @@ function act(p,a){
     return say(p,'目标已调整为 '+n+' 个。'+(selected(p).length>n?'保留已有样本，请移除超额项。':'当前入选 '+selected(p).length+' 个。'));
   }
   if(/^(?:仅保留|只保留|仅看|只看|恢复全部市场)/.test(s)){
-    const scope=s.startsWith('恢复全部市场')?(p.allMarkets||p.markets):matchingMarkets(s);
+    const area=s.replace(/^(仅保留|只保留|仅看|只看)/,'').trim();
+    const scope=s.startsWith('恢复全部市场')?(p.allMarkets||p.markets):
+      Object.hasOwn(marketPresets,area)?marketPresets[area]:unique([...matchingMarkets(s),...(p.allMarkets||p.markets).filter(m=>s.includes(m))]);
     if(!scope.length) return say(p,'可选市场有 '+Object.keys(markets).join('、')+'。已有样本未改变。');
     setMarkets(p,scope);
     return say(p,'已按 '+scope.join('、')+' 重新核验，入选 '+selected(p).length+' 个。其他市场的证据已保留，输入「恢复全部市场」可重新计入。');
@@ -155,7 +181,7 @@ function act(p,a){
   const merge=s.match(/^合并\s*(T-\d+)\s*(?:和|与|、|到|\s)\s*(T-\d+)$/i);
   if(merge){
     const [from,to]=merge.slice(1).map(code=>p.trends.find(t=>t.id===code.toUpperCase()));
-    if(!from||!to||from===to||[from,to].some(t=>t.state==='已移除')) return say(p,'请指定两个未移除的趋势编号。');
+    if(!from||!to||from===to||[from,to].some(t=>t.state==='已移除')) return say(p,'请指定两个未移除的样本编号。');
     to.posts.push(...from.posts);
     to.aliases=[...(to.aliases||[]),key(from.name),...(from.aliases||[])];
     p.trends.splice(p.trends.indexOf(from),1);
@@ -190,7 +216,7 @@ function act(p,a){
     t.state=restore?(t.ready?'入选':'潜在'):'已移除';
     if(!restore) p.last=t.id;
     balance(p);
-    return say(p,(restore?'已恢复 ':'已移除 ')+t.id+' '+t.name+'。'+(selected(p).length>p.goal?'已超额，请移除多余项。':gap(p)?'还缺 '+gap(p)+' 个趋势。':'已达到目标。'));
+    return say(p,(restore?'已恢复 ':'已移除 ')+t.id+' '+t.name+'。'+(selected(p).length>p.goal?'已超额，请移除多余项。':gap(p)?'还缺 '+gap(p)+' 个'+policy(p).unit+'。':'已达到目标。'));
   }
   if(/^(暂停|继续暂停|额度用尽|额度耗尽)/.test(s)){
     p.paused=true;
@@ -200,10 +226,11 @@ function act(p,a){
   if(/^(继续|额度已恢复|恢复检索)[。！!]?$/.test(s)){p.paused=false;delete p.pauseReason;return say(p,'已恢复。原有证据与查询记录保留。');}
   if(/^(确认这批|这批可以|确认样本|确认)(?:[，, ]*选\s*\d+\s*款(?:给美术做)?)?[。！!]?$/.test(s)){
     if(selected(p).length!==p.goal) return say(p,'请先将入选数调整到 '+p.goal+' 个。');
-    if(count>p.goal||count===0) return say(p,'请指定本批范围内的制作数量。');
+    const production=Number.isNaN(count)?p.production:count;
+    if(production>p.goal||production===0) return say(p,'请指定本批范围内的制作数量。');
     p.locked=true;
-    p.versions.push({markets:[...p.markets],samples:structuredClone(selected(p).map(t=>({...t,posts:t.posts.filter(e=>!e.excluded)}))),count:count||null,notes:[],queries:p.history.map(h=>h.query)});
-    return say(p,'样本已锁定，已生成两份本地提纲。尚未执行模型分析。'+(count?'':'请输入美术制作数量，例如「制作 1 款」。'));
+    p.versions.push({markets:[...p.markets],samples:structuredClone(selected(p).map(t=>({...t,posts:t.posts.filter(e=>!e.excluded)}))),count:production||null,notes:[],queries:p.history.map(h=>h.query)});
+    return say(p,'样本已锁定，已生成两份本地提纲。尚未执行模型分析。'+(production?'':'请输入美术制作数量，例如「制作 1 款」。'));
   }
   if(/^多看/.test(s)){
     p.focus=matchingMarkets(s);
@@ -221,14 +248,25 @@ export function studio(dir,a={}){
   let imported;
   if(a.type){
     if(a.rev!==db.rev) throw Object.assign(new Error('项目已更新，请刷新后重试'),{status:409});
-    if(a.type==='memory.import'){
+    if(a.type==='preset.save'||a.type==='preset.delete'){
+      const name=String(a.name||'').trim();
+      if(!name||name.length>60)fail('请填写 1 到 60 字的预设名称。');
+      const presets=(db.presets||[]).filter(r=>r.name!==name);
+      if(a.type==='preset.save'){
+        if(presets.length!==(db.presets||[]).length)fail('已有同名预设，请换一个名称。');
+        const {options}=resolveOptions(a.options);
+        presets.unshift({name,options});
+      }
+      db.presets=presets;
+      p=null;
+    }else if(a.type==='memory.import'){
       imported=importMemory(db,a.bundle);
     }else if(a.type==='new'||a.type==='demo'){
-      p=a.type==='demo'?create(a.frames?'本月日本、美国、韩国电影感设计 6 个趋势':'本月日本、韩国、美国美妆 6 个趋势',true):create(String(a.text||''),false);
+      p=a.type==='demo'?create(a.frames?'本月日本、美国、韩国电影感设计 6 个趋势':'本月日本、韩国、美国美妆 6 个趋势',true):create(String(a.text||''),false,a.options);
       db.projects.unshift(p);
     }else{
       if(!p) fail('找不到项目');
-      act(p,a);
+      act(p,a,db);
     }
     if(p&&a.type!=='memory.import'){
       p.updated=new Date().toISOString();
@@ -241,5 +279,5 @@ export function studio(dir,a={}){
   }
   p ||= db.projects[0];
   const plan=p?researchPlan(p,db):null;
-  return {rev:db.rev,projects:db.projects.map(({id,prompt,demo})=>({id,prompt,demo})),p,plan,imported,brief:p?brief(p,plan):''};
+  return {rev:db.rev,presets:db.presets||[],projects:db.projects.map(({id,prompt,demo})=>({id,prompt,demo})),p,plan,imported,brief:p?brief(p,plan):''};
 }

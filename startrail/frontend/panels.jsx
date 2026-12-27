@@ -1,3 +1,4 @@
+import { policy } from '../src/core/research-types.js';
 import { Document } from './document.jsx';
 import { useRef, useState } from 'react';
 import { Button, Chip, Modal, Spinner, Card } from '@heroui/react';
@@ -136,7 +137,7 @@ export function Evidence({ db, t, save, busy }) {
             ? '演示项目使用模拟证据。'
             : t.ready
               ? '符合证据门槛。'
-              : '需要 3 位原创作者、3 件作品、热度和全部图片核验。'}
+              : '需要' + policy(db.p).rule + '，全部核验。'}
           在对话中输入「移除 {t.posts[0].id}」或「代表图 {t.posts[0].id}」。
         </small>
       </div>
@@ -156,6 +157,11 @@ export function Evidence({ db, t, save, busy }) {
                 </a>
               )}
             </span>
+            {Object.entries(e.findings || {}).map(([key, note]) => (
+              <p key={key}>
+                {key} · {note}
+              </p>
+            ))}
             <small>
               {e.author}　{e.signal || '热度未知'} · {e.checked ? '已标记核图' : '待核图'}
             </small>
@@ -246,7 +252,7 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
   const [value, setValue] = useState('');
   return memory ? (
     <>
-      <p>以 JSON 交换包含趋势名称与市场的项目偏好，不包含图片和对话。</p>
+      <p>以 JSON 交换包含样本名称与市场的项目偏好，不包含图片和对话。</p>
       <div className="row wrap">
         <Button size="sm" onPress={exportMemory} isDisabled={busy}>
           查看导出 JSON
@@ -276,7 +282,7 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
         </FilePicker>
       </div>
       <small>
-        {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个趋势　已查 {plan.rounds} 轮
+        {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个样本　已查 {plan.rounds} 轮
       </small>
       {!!plan.sources?.length && (
         <details>

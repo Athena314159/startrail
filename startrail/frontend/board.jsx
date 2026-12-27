@@ -1,3 +1,4 @@
+import { policy } from '../src/core/research-types.js';
 import { useMemo, useState } from 'react';
 import { Button, Card, Chip, ProgressBar, Tabs, ListBox, Select } from '@heroui/react';
 import {
@@ -9,10 +10,8 @@ import {
   Layers3,
   MapPin,
   X,
-  ArrowUpRight,
   ImageOff,
   SlidersHorizontal,
-  Images,
 } from 'lucide-react';
 import { findSimilar } from '../src/ui/similarity.js';
 import { source } from './api.js';
@@ -147,7 +146,7 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
       <div className="pageTitle">
         <div>
           <div className="row wrap">
-            <h1>{p.frames ? '电影感构图' : p.track + '趋势研究'}</h1>
+            <h1>{p.frames ? '电影感构图' : p.direction || p.track + '趋势研究'}</h1>
             <Chip size="sm" variant="soft" color={p.locked ? 'success' : 'accent'}>
               {state}
             </Chip>
@@ -165,7 +164,7 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
             <strong>
               {n} / {p.goal}
             </strong>
-            <small>趋势入选</small>
+            <small>{policy(p).unit}入选</small>
           </div>
           <ProgressBar aria-label="入选进度" value={Math.min(n, p.goal)} maxValue={p.goal} size="sm">
             <ProgressBar.Track>
@@ -180,7 +179,7 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
             <Tabs.List aria-label="工作区">
               {names.map((k) => (
                 <Tabs.Tab key={k} id={k} data-tab={k}>
-                  {k}
+                  {k === '竞品调研' && p.options ? '调研报告' : k}
                   {categories.includes(k) && (
                     <span className="count">{p.trends.filter((t) => t.state === k).length}</span>
                   )}
@@ -236,7 +235,10 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
             {!rows.length && (
               <div className="empty">
                 <GalleryHorizontalEnd />
-                <h2>暂无{tab}趋势</h2>
+                <h2>
+                  暂无{tab}
+                  {policy(p).unit}
+                </h2>
                 {market !== '全部市场' ? (
                   <Button variant="secondary" onPress={() => setFilter('全部市场')}>
                     清除市场筛选
@@ -254,36 +256,5 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
         )}
       </article>
     </>
-  );
-}
-
-export function Start({ db, execute, suggest }) {
-  return (
-    <article className="start">
-      <h1>新建研究</h1>
-      <p>写下研究目标，或选择一条需求在对话里调整。</p>
-      {[
-        '本月日本美妆 50 个热点趋势，做竞品调研',
-        '近 14 天美国拼图设计 20 个趋势',
-        '近 7 天巴西网络热点 10 个趋势',
-      ].map((s) => (
-        <Button key={s} variant="secondary" onPress={() => suggest(s)}>
-          {s}
-          <ArrowUpRight />
-        </Button>
-      ))}
-      {db.frames && (
-        <button className="sample" data-frames onClick={() => execute({ type: 'demo', frames: true })}>
-          <img alt="" src="/frames/2" />
-          <span>
-            体验本地设计示例 <ArrowUpRight />
-          </span>
-        </button>
-      )}
-      <Button variant="ghost" data-demo onPress={() => execute({ type: 'demo' })}>
-        <Images />
-        体验美妆示例
-      </Button>
-    </article>
   );
 }

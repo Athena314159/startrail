@@ -1,3 +1,4 @@
+import { policy, primary } from '../src/core/research-types.js';
 import { createRoot } from 'react-dom/client';
 import { useState, useRef, useEffect } from 'react';
 import { Button, TextArea, Chip, Spinner, Tooltip } from '@heroui/react';
@@ -16,7 +17,9 @@ import {
   Orbit,
   CheckCircle2,
 } from 'lucide-react';
-import { Board, Start } from './board.jsx';
+import { Start } from './research.jsx';
+import { defaults, infer, resolveOptions } from '../src/core/research-options.js';
+import { Board } from './board.jsx';
 import { Delivery, Panel, Evidence, Transfer } from './panels.jsx';
 import { request, importFiles, saveCover, parseHandoff } from './api.js';
 
@@ -70,9 +73,7 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
         </IconButton>
       </header>
       <div className="chat" ref={chat}>
-        {!p && (
-          <p>输入目标市场、时间和趋势数量。支持本月或近 N 天，市场可选日本、美国、韩国、中国与巴西。</p>
-        )}
+        {!p && <p>直接描述调研方向、目标市场和调研数量，或在左侧填写。你也可以在这里补充要求。</p>}
         {p?.chat.map((m, i) => (
           <div key={i} className={m.user ? 'user' : 'reply'}>
             {i === 1 && (
@@ -99,8 +100,8 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
               样本已达标
             </div>
             <p>
-              {n} 个独立趋势，关联 {posts.length} 篇{p.demo ? '模拟' : ''}原帖。确认后生成竞品调研和美术
-              PRD 两份草稿。
+              {n} 个独立{policy(p).unit}，关联 {posts.length} 篇{p.demo ? '模拟' : ''}
+              原帖。确认后生成调研报告和美术 PRD 两份草稿。
             </p>
             <Button variant="secondary" size="sm" onPress={() => suggest('确认这批')}>
               <Files />
@@ -127,10 +128,10 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
           aria-label="研究要求"
           placeholder={
             !p
-              ? '描述想研究的趋势…'
+              ? '描述想调研的方向…'
               : p.locked
                 ? '制作 2 款、添加备注或重新筛选…'
-                : '调整研究方向、恢复已移除的趋势…'
+                : '调整研究方向、恢复已移除的样本…'
           }
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -168,6 +169,8 @@ function App() {
     [bundle, setBundle] = useState('');
   const [dark, setDark] = useState(true),
     [side, setSide] = useState(true);
+  const [manual, setManual] = useState({});
+  const [confirmed, setConfirmed] = useState({});
   const [result, setResult] = useState(null);
   const inFlight = useRef(false);
   const p = db?.p;
@@ -214,16 +217,105 @@ function App() {
     setDB(next);
     setPanel(null);
     if (next.p?.id !== p?.id || action?.type === 'chat') setText('');
-    if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
+    if (small() && (next.p || !action)) setSide(false);
   }
   const execute = (action) => task(() => sync(action));
   useEffect(() => {
     task(() => sync());
   }, []);
+  const inferred = infer(text);
+  const options = { ...defaults, ...inferred, ...manual };
+  options.extra = options.extra.filter((k) => k !== options.kind);
+  const edit = (values) => {
+    setManual((m) => ({ ...m, ...values }));
+    setConfirmed({});
+    setError('');
+  };
+  const mismatch = [];
+  if (
+    inferred.kind &&
+    manual.kind &&
+    manual.kind !== inferred.kind &&
+    !options.extra.includes(inferred.kind)
+  )
+    mismatch.push(['kind', '调研类型', inferred.kind, manual.kind]);
+  if (inferred.quantity && manual.quantity && inferred.quantity !== manual.quantity)
+    mismatch.push(['quantity', '调研数量', inferred.quantity, manual.quantity]);
+  if (inferred.period && manual.period && inferred.period !== manual.period)
+    mismatch.push(['period', '时间范围', inferred.period, manual.period]);
+  if (
+    (inferred.market || inferred.scope) &&
+    (manual.market || manual.scope) &&
+    (inferred.market || inferred.scope) !== (manual.market || manual.scope)
+  )
+    mismatch.push([
+      'market',
+      '目标市场',
+      inferred.market || inferred.scope,
+      manual.market || manual.scope,
+    ]);
+  const conflicts = mismatch.filter(([key, , v, m]) => confirmed[key] !== JSON.stringify([v, m]));
+  function submit() {
+    if (busy) return;
+    if (conflicts.length) {
+      setError('右侧要求与所选条件不同，请在更多条件下方确认。');
+      if (small()) setSide(false);
+      return;
+    }
+    try {
+      resolveOptions(options);
+    } catch (e) {
+      setError(e.message);
+      if (small()) setSide(false);
+      return;
+    }
+    execute({ type: 'new', text: text.trim(), options });
+  }
+  async function savePreset(type, name) {
+    let saved = false;
+    await task(async () => {
+      const next = await request('/api/studio', { type, name, options, rev: db.rev });
+      setDB((d) => ({ ...d, rev: next.rev, presets: next.presets }));
+      saved = true;
+    });
+    return saved;
+  }
+  const choices = conflicts.map(([key, title, auto, manualValue]) => (
+    <div className="row wrap" key={key}>
+      <span>{title}以哪项为准？</span>
+      <Button
+        size="sm"
+        variant="secondary"
+        onPress={() => {
+          setError('');
+          setConfirmed({ ...confirmed, [key]: JSON.stringify([auto, manualValue]) });
+        }}
+      >
+        保留 {manualValue}
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        onPress={() => {
+          const updated = { ...manual };
+          delete updated[key];
+          if (key === 'market') delete updated.scope;
+          if (key === 'period') delete updated.days;
+          setManual(updated);
+          setError('');
+        }}
+      >
+        采用 {auto}
+      </Button>
+    </div>
+  ));
   function start() {
     setDB({ ...db, p: null, brief: '', plan: null });
     close();
-    suggest('');
+    setManual({});
+    setConfirmed({});
+    setText('');
+    setSide(!small());
   }
   function review(version, approved = false) {
     task(async () => {
@@ -293,7 +385,7 @@ function App() {
             研究项目
           </Button>
           <ChevronRight />
-          <span>{!p ? '新建研究' : p.frames ? '构图设计' : p.track}</span>
+          <span>{!p ? '新建研究' : p.frames ? '构图设计' : primary(p)}</span>
           {p?.demo && (
             <Chip size="sm" variant="soft">
               示例 · 模拟数据
@@ -308,8 +400,14 @@ function App() {
         {error && !panel && (
           <div role="alert">
             {error}
-            <Button size="sm" variant="ghost" onPress={() => task(() => sync(null, p?.id))}>
-              刷新
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() =>
+                !p && !error.includes('刷新') ? setError('') : task(() => sync(null, p?.id))
+              }
+            >
+              {!p && !error.includes('刷新') ? '知道了' : '刷新'}
             </Button>
           </div>
         )}
@@ -319,13 +417,21 @@ function App() {
             {...{ db, busy, execute, show, suggest, review, n, ready }}
           />
         ) : (
-          <Start {...{ db, execute, suggest }} />
+          <Start
+            {...{ db, execute, options, edit, submit, savePreset, text, busy }}
+            conflicts={choices}
+            applyPreset={(o) => {
+              setManual(o);
+              setConfirmed({});
+              setError('');
+            }}
+          />
         )}
       </main>
       {side && (
         <Assistant
           {...{ db, n, ready, busy, text, setText, show, suggest }}
-          send={(text) => execute({ type: p ? 'chat' : 'new', text })}
+          send={(text) => (p ? execute({ type: 'chat', text }) : submit())}
           collapse={() => setSide(false)}
         />
       )}
