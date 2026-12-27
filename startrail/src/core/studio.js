@@ -50,7 +50,7 @@ function setMarkets(p, next){
   balance(p);
 }
 function create(text,demo){
-  if(/论文检索|学术检索|毕业论文|论文研究|搜索论文|搜索.*篇论文/.test(text)) fail('论文研究请使用旧版学习模式，本工作台用于社媒趋势。');
+  if(/论文检索|学术检索|毕业论文|论文研究|搜索论文|搜索.*篇论文/.test(text)) fail('本工作台支持美妆、设计和网络热点，暂不支持论文检索。');
   const goal=Number(text.match(/(\d+)\s*(?:个|款|组|种|条)/)?.[1]);
   if(/上月|上个月|去年|上周|本周|季度|\d+月/.test(text)) fail('预览版仅支持本月或近 N 天，请调整时间范围。');
   if(!Number.isSafeInteger(goal)||goal<1) fail('请写明趋势数量，例如「本月日本美妆 20 个趋势」。');

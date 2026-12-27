@@ -4,7 +4,6 @@ import { Button, TextArea, Chip, Spinner, Tooltip } from '@heroui/react';
 import {
   Plus,
   FolderOpen,
-  Library,
   Database,
   Sun,
   Moon,
@@ -19,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Board, Start } from './board.jsx';
 import { Delivery, Panel, Evidence, Transfer } from './panels.jsx';
-import { request, importFiles, saveCover } from './api.js';
+import { request, importFiles, saveCover, parseHandoff } from './api.js';
 
 function IconButton({ label, children, ...props }) {
   return (
@@ -282,9 +281,6 @@ function App() {
         <IconButton label="团队记忆" onPress={() => show('memory')}>
           <Database />
         </IconButton>
-        <IconButton label="旧版与资源库" onPress={() => location.assign('/classic')}>
-          <Library />
-        </IconButton>
         <IconButton label="切换明暗" id="theme" onPress={() => setDark(!dark)}>
           {dark ? <Sun /> : <Moon />}
         </IconButton>
@@ -395,6 +391,8 @@ function App() {
             <Transfer
               memory={name === 'memory'}
               brief={db.brief}
+              plan={db.plan}
+              pasteResult={(value) => task(async () => sync(await parseHandoff(value, db.plan.next)))}
               busy={busy}
               bundle={bundle}
               files={(files) => task(async () => sync(await importFiles(files, name === 'memory')))}

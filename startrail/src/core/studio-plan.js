@@ -1,4 +1,4 @@
-import { recall } from './studio-memory.js';
+import { recall, recallSources } from './studio-memory.js';
 
 export const markets = {
   日本: ['Instagram','TikTok','X','Pinterest','YouTube'],
@@ -90,7 +90,8 @@ export function researchPlan(p, db) {
   const status = p.demo ? 'demo' : p.paused ? (p.pauseReason === 'quota' ? 'quota' : 'paused') :
     p.locked ? 'locked' : !remaining ? 'complete' : next ? 'ready' : 'exhausted';
   return { status, remaining, next: status === 'ready' ? next : null,
-    rounds: p.history.length, coverage, memory: recall(db, p) };
+    rounds: p.history.length, coverage, memory: recall(db, p),
+    sources: status === 'ready' ? recallSources(db, p, next) : [] };
 }
 
 export function brief(p, plan) {
@@ -112,9 +113,11 @@ export function brief(p, plan) {
     '本轮要求 ' + JSON.stringify(p.notes),
     '团队偏好仅供参考，不得替代市场证据或排除新方向 ' + JSON.stringify(memory),
     /全新/.test(p.prompt) ? '核查团队已批准同款，排除重复款，标记有实质差异的新版本。' : '允许回潮，须标明此前出现记录与近期传播依据。',
+    '同市场、同平台历史原帖，仅作为检索线索，不重复抓取或充当本轮新增证据 ' + JSON.stringify(plan.sources || []),
     '已见趋势（勿重复计数）' + JSON.stringify(previous),
     '已见原帖 ' + JSON.stringify(posts),
     '已执行查询及游标 ' + JSON.stringify(p.history.map(h => [h.market, h.platform, h.query, h.cursor])),
+    '结果可回填星迹「检索单与导入」中的「本轮结果」框。仅提交当前检索单，勿代用户确认样本或发布报告。',
     '返回一个 JSON。保留 jobId 和 query。cursor 是下一页游标或最后查看的帖子标识。已查完时设 done=true。额度用完时改 status 为 quota，停止执行。',
     'posts 每篇一项。work 为跨平台统一的原作品标识。checked 仅在全部图片及相关性核验后填 true。signal 只填可核实的互动数据。capturedAt 可提供实际采集时间（ISO 8601）。可提供 thumbnail 本地预览（JPEG、PNG 或 WebP 的 data URL）。',
     JSON.stringify({ jobId: job.id, query, status: 'ok', cursor: '', done: false, leads: [],

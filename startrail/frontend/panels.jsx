@@ -242,7 +242,8 @@ export function Delivery({ result, approve, busy }) {
     </>
   );
 }
-export function Transfer({ memory, brief, busy, files, exportMemory, bundle }) {
+export function Transfer({ memory, brief, busy, files, exportMemory, bundle, plan, pasteResult }) {
+  const [value, setValue] = useState('');
   return memory ? (
     <>
       <p>以 JSON 交换包含趋势名称与市场的项目偏好，不包含图片和对话。</p>
@@ -260,7 +261,7 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle }) {
     </>
   ) : (
     <>
-      <p>将检索单交给 Skydive 执行，再导入结果。可同时选择本地缩略图来比对近似图片。</p>
+      <p>将检索单交给 Skydive 执行，粘贴返回的 JSON 或导入文件。可随文件选择本地缩略图。</p>
       <div className="row wrap">
         <Copy text={brief} />
         <FilePicker
@@ -274,7 +275,33 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle }) {
           导入结果
         </FilePicker>
       </div>
-      <textarea id="brief" readOnly value={brief} rows={14} aria-label="检索单" />
+      <small>
+        {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个趋势　已查 {plan.rounds} 轮
+      </small>
+      {!!plan.sources?.length && (
+        <details>
+          <summary>历史参考 · {plan.sources.length} 篇，不计入本轮</summary>
+          {plan.sources.map((item) => (
+            <p key={item.url}>
+              <a href={item.url} target="_blank" rel="noopener noreferrer">
+                {item.trend} · {item.date} ↗
+              </a>
+            </p>
+          ))}
+        </details>
+      )}
+      <textarea id="brief" readOnly value={brief} rows={6} aria-label="检索单" />
+      <label htmlFor="batch-result">本轮结果</label>
+      <textarea
+        id="batch-result"
+        rows={4}
+        placeholder="粘贴包含 jobId 和 query 的 JSON"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <Button onPress={() => pasteResult(value)} isDisabled={busy || !value.trim()}>
+        核对并导入本轮结果
+      </Button>
     </>
   );
 }

@@ -43,3 +43,22 @@ export async function saveCover(p, t, file) {
     : null;
   await request(coverURL(p, t), { data });
 }
+
+export async function parseHandoff(text, job) {
+  const raw = text.trim().replace(/^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i, '$1');
+  let batch;
+  try {
+    batch = JSON.parse(raw);
+  } catch {
+    throw Error('无法解析结果，请粘贴本轮完整的 JSON。');
+  }
+  if (!job || batch?.jobId !== job.id || batch.query !== job.query)
+    throw Error('检索单编号或关键词不匹配，请核对当前轮次。');
+  if (
+    batch.status !== 'quota' &&
+    (!Array.isArray(batch.posts) ||
+      (batch.done !== true && !(typeof batch.cursor === 'string' && batch.cursor.trim())))
+  )
+    throw Error('请提供 posts 和下一页 cursor，已查完请设 done 为 true。');
+  return { type: 'import', batch: await enrichBatch(batch) };
+}

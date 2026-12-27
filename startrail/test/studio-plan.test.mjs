@@ -117,3 +117,35 @@ test('缩小市场重算资格，放宽市场保留手工排除，减少数量�
   assert.equal(lowered.trends.filter(t=>t.state==='入选').length,6);
   assert.equal(c.chat('确认这批').p.versions.length,0);
 });
+
+test('只召回本地已确认、同场景和同市场平台的原帖，不挤占本轮目标',t=>{
+  const c=client(t);
+  const {p}=c.start('日本日常美妆 1 个趋势');
+  c.batch({posts:rows(p.end)});
+  c.chat('确认这批');
+  const again=c.start('日本日常美妆 5 个趋势');
+  assert.equal(again.plan.sources.length,3);
+  assert.match(again.brief,/instagram\.com\/p\/1/);
+  assert.equal(again.plan.remaining,5);
+  assert.equal(again.p.trends.length,0);
+  assert.deepEqual(c.batch({done:true}).plan.sources,[]);
+  for(const s of ['美国日常美妆','日本节日美妆','日本日常设计']){
+    assert.deepEqual(c.start(s+' 5 个趋势').plan.sources,[]);
+  }
+});
+
+test('粘贴检索结果校验轮次、翻页与额度暂停',async t=>{
+  const {parseHandoff}=await import('../frontend/api.js');
+  const c=client(t);
+  const {plan}=c.start('日本日常美妆 5 个趋势');
+  const job=plan.next;
+  const batch={jobId:job.id,query:job.query,posts:[],cursor:'c2'};
+  const first=await parseHandoff('```json\n'+JSON.stringify(batch)+'\n```',job);
+  assert.deepEqual(first,{type:'import',batch});
+  await assert.rejects(parseHandoff('invalid',job),/解析/);
+  await assert.rejects(parseHandoff(JSON.stringify({...batch,jobId:'old'}),job),/编号/);
+  await assert.rejects(parseHandoff(JSON.stringify({...batch,cursor:''}),job),/cursor/);
+  const quota=await parseHandoff(JSON.stringify({jobId:job.id,query:job.query,status:'quota'}),job);
+  assert.equal(c.run('import',quota).plan.status,'quota');
+  assert.equal(c.chat('继续').plan.next.id,job.id);
+});

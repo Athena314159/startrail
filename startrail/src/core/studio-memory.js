@@ -66,3 +66,29 @@ export function recall(db, p) {
   const ranked = index.search(query, records.length).map(hit => records[hit.id]);
   return p.markets.flatMap(m => ranked.filter(hit => hit.market === m).slice(0, 8));
 }
+
+// Only local, approved source links can ground a new search. Imported team
+// preferences carry no source evidence and never count as retrieved posts.
+export function recallSources(db, p, job) {
+  if (!job || p.demo) return [];
+  const index = createLocalIndex();
+  const records = [];
+  const seen = new Set(p.trends.flatMap(t => t.posts.map(e => e.url)));
+  for (const other of db.projects) {
+    if (other.id === p.id || other.demo || !other.locked ||
+        other.track !== p.track || other.scene !== p.scene) continue;
+    const snapshot = other.versions.at(-1);
+    for (const trend of snapshot?.samples || []) {
+      for (const post of trend.posts) {
+        if (post.market !== job.market || post.platform !== job.platform ||
+            post.repost || post.excluded || !post.checked || !post.url || seen.has(post.url)) continue;
+        seen.add(post.url);
+        const id = String(records.length);
+        records.push({ trend:trend.name, url:post.url, date:post.date });
+        index.add({ id, title:trend.name, text:[other.track,other.scene,post.market].join(' ') });
+      }
+    }
+  }
+  const query = [p.prompt,job.query,...p.notes,p.track,p.scene,job.market].join(' ');
+  return index.search(query, 12).map(hit => records[hit.id]);
+}
