@@ -151,6 +151,7 @@ nav .current {
   margin-bottom: 4px;
 }
 main {
+  min-height: 0;
   flex: 1;
   gap: 0;
   --gutter: clamp(20px, 2.25vw, 40px);
@@ -458,8 +459,13 @@ aside form:focus-within {
 footer {
   justify-content: space-between;
 }
-footer button {
+.sendMessage {
   border-radius: 50%;
+}
+.startResearch {
+  border-radius: 999px;
+  padding-inline: 18px;
+  white-space: nowrap;
 }
 footer small,
 .footnote {
@@ -602,6 +608,24 @@ pre,
   .crumb,
   aside header {
     height: 52px;
+  }
+  .draftAssistant {
+    position: static;
+    flex: none;
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .draftAssistant header,
+  .draftAssistant .chat {
+    display: none;
+  }
+  .draftAssistant #input {
+    min-height: 54px;
+    height: 54px;
+  }
+  .draftAssistant .footnote {
+    padding-block: 4px;
   }
   .grip {
     display: none;
@@ -793,16 +817,6 @@ pre,
 }
 .extrasLine button[aria-pressed='false'] {
   color: var(--muted);
-}
-.sheet footer {
-  position: sticky;
-  bottom: -1px;
-  z-index: 2;
-  background: var(--background);
-  padding: 10px 0;
-}
-.sheet footer button:last-child {
-  min-height: 38px;
 }
 .setup {
   padding-bottom: 12px;

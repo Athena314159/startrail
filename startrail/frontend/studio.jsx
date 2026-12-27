@@ -50,7 +50,7 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
     chat.current.scrollTop = chat.current.scrollHeight;
   }, [p]);
   return (
-    <aside>
+    <aside className={p ? undefined : 'draftAssistant'}>
       <div
         className="grip"
         onPointerDown={(e) => e.target.setPointerCapture(e.pointerId)}
@@ -68,9 +68,11 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
         <Chip size="sm" variant="secondary">
           本地规则
         </Chip>
-        <IconButton label="收起助手" onPress={collapse}>
-          <PanelRightClose />
-        </IconButton>
+        {p && (
+          <IconButton label="收起助手" onPress={collapse}>
+            <PanelRightClose />
+          </IconButton>
+        )}
       </header>
       <div className="chat" ref={chat}>
         {!p && <p>直接描述调研方向、目标市场和调研数量，或在左侧填写。你也可以在这里补充要求。</p>}
@@ -119,7 +121,7 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim() && !busy) send(text.trim());
+          if (!busy && (!p || text.trim())) send(text.trim());
         }}
       >
         <TextArea
@@ -150,8 +152,14 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
         />
         <footer>
           <small>Shift + Enter 换行</small>
-          <Button type="submit" isIconOnly aria-label="发送" isDisabled={busy || !text.trim()}>
-            <ArrowUp />
+          <Button
+            type="submit"
+            className={p ? 'sendMessage' : 'startResearch'}
+            isIconOnly={!!p}
+            aria-label={p ? '发送' : '开始检索'}
+            isDisabled={busy || (!!p && !text.trim())}
+          >
+            {p ? <ArrowUp /> : '开始检索'}
           </Button>
         </footer>
       </form>
@@ -214,10 +222,11 @@ function App() {
       '/api/studio?id=' + (id || ''),
       action ? { ...action, project: p?.id, rev: db.rev } : undefined,
     );
-    setDB(next);
+    // Refreshing a stale draft must not silently select an older project.
+    setDB(db && !p && !action && !id ? { ...next, p: null, brief: '', plan: null } : next);
     setPanel(null);
-    if (next.p?.id !== p?.id || action?.type === 'chat') setText('');
-    if (small() && (next.p || !action)) setSide(false);
+    if (action?.type === 'chat' || (next.p?.id !== p?.id && (p || action || id))) setText('');
+    if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
   }
   const execute = (action) => task(() => sync(action));
   useEffect(() => {
@@ -259,14 +268,12 @@ function App() {
     if (busy) return;
     if (conflicts.length) {
       setError('右侧要求与所选条件不同，请在更多条件下方确认。');
-      if (small()) setSide(false);
       return;
     }
     try {
       resolveOptions(options);
     } catch (e) {
       setError(e.message);
-      if (small()) setSide(false);
       return;
     }
     execute({ type: 'new', text: text.trim(), options });
@@ -315,7 +322,7 @@ function App() {
     setManual({});
     setConfirmed({});
     setText('');
-    setSide(!small());
+    setSide(true);
   }
   function review(version, approved = false) {
     task(async () => {
@@ -339,6 +346,7 @@ function App() {
         {error ? <Button onPress={() => execute()}>{error} · 重试</Button> : <Spinner />}
       </div>
     );
+  const assistantVisible = !p || side;
   const name = panel?.name,
     t = panel?.item;
   const titles = {
@@ -349,7 +357,7 @@ function App() {
     evidence: t?.id + '　' + t?.name,
   };
   return (
-    <div className={'workspace' + (side ? ' withChat' : '')}>
+    <div className={'workspace' + (assistantVisible ? ' withChat' : '')}>
       <nav>
         <svg className="mark" viewBox="0 0 40 40" aria-label="星迹">
           <ellipse
@@ -391,7 +399,7 @@ function App() {
               示例 · 模拟数据
             </Chip>
           )}
-          {!side && (
+          {!assistantVisible && (
             <IconButton label="展开助手" onPress={() => setSide(true)}>
               <PanelRightOpen />
             </IconButton>
@@ -418,7 +426,7 @@ function App() {
           />
         ) : (
           <Start
-            {...{ db, execute, options, edit, submit, savePreset, text, busy }}
+            {...{ db, execute, options, edit, savePreset, text, busy }}
             conflicts={choices}
             applyPreset={(o) => {
               setManual(o);
@@ -428,7 +436,7 @@ function App() {
           />
         )}
       </main>
-      {side && (
+      {assistantVisible && (
         <Assistant
           {...{ db, n, ready, busy, text, setText, show, suggest }}
           send={(text) => (p ? execute({ type: 'chat', text }) : submit())}

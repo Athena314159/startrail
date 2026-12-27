@@ -1,7 +1,7 @@
 import { types, typeNames } from '../src/core/research-types.js';
 import { useState } from 'react';
 import { Button, Input } from '@heroui/react';
-import { ArrowRight, Bookmark, ChevronDown, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Bookmark, ChevronDown, SlidersHorizontal, Trash2 } from 'lucide-react';
 import {
   defaults,
   scopeOf,
@@ -37,7 +37,6 @@ export function Start({
   execute,
   options: o,
   edit,
-  submit,
   savePreset,
   applyPreset,
   text,
@@ -294,10 +293,6 @@ export function Start({
               美妆示例
             </Button>
           </div>
-          <Button isDisabled={busy} onPress={submit}>
-            生成检索单
-            <ArrowRight />
-          </Button>
         </footer>
       </div>
     </article>
