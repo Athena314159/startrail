@@ -1,0 +1,20 @@
+[Unit]
+Description=Startrail research workspace
+Requires=startrail-studio.socket
+After=startrail-studio.socket
+
+[Service]
+ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning /srv/startrail-studio/current/cloud/service.mjs
+DynamicUser=yes
+StateDirectory=startrail-studio
+StateDirectoryMode=0700
+UMask=0077
+Environment=TZ=Asia/Shanghai
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX
+Restart=on-failure
+RestartSec=3

@@ -32,8 +32,8 @@ const STATIC = {
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
 };
 
-function workspace(runtime,action,proposal){
-  const result=studio(runtime.dataDir,action,proposal);
+async function workspace(runtime,action,proposal){
+  const result=runtime.cloud ? await runtime.cloud.workspace(action,proposal) : studio(runtime.dataDir,action,proposal);
   if(runtime.localOrigin && result.projects){
     result.desktop=true;
     result.frames=fs.existsSync(path.join(runtime.dataDir,'frames','1.jpg'));
@@ -109,6 +109,7 @@ export function createApp(runtime) {
   const planning = new Set();
   return http.createServer(async (req, res) => {
     try {
+      if(runtime.cloud && (!runtime.localOrigin || (req.method!=='GET' && req.headers.origin!==runtime.localOrigin())))return json(res,403,{error:'云端只接受本机工作台请求'});
       if (runtime.localOrigin) {
         const origin = runtime.localOrigin();
         if (`http://${req.headers.host}` !== origin
@@ -153,7 +154,7 @@ export function createApp(runtime) {
         if (!runtime.localOrigin || req.method !== 'POST' || req.headers.origin !== runtime.localOrigin()
           || req.headers['content-type'] !== 'application/json') return json(res,403,{error:'仅允许本机工作台请求规划'});
         const {project,rev,url:source}=await readBody(req,4096);
-        const current=studio(runtime.dataDir,{project});
+        const current=await workspace(runtime,{project});
         if (!current.p || current.p.id!==project || current.rev!==rev)
           return json(res,409,{error:'任务已变化，请刷新后重试。'});
         if (pathname === '/api/studio/video') {
@@ -161,7 +162,7 @@ export function createApp(runtime) {
           const clue=p.clues?.find(c=>c.platform==='YouTube' && c.url===source);
           if(!clue||p.locked||p.paused||p.demo)return json(res,422,{error:'当前不能核对这条线索。'});
           const meta=await checkVideo(clue.url);
-          return json(res,200,workspace(runtime,{project,rev,type:'clue.verify',url:source},meta));
+          return json(res,200,await workspace(runtime,{project,rev,type:'clue.verify',url:source},meta));
         }
         if (planning.has(project))return json(res,409,{error:'本项目正在规划，请勿重复提交。'});
         const input=planInput(current.p,current.plan);
@@ -170,10 +171,10 @@ export function createApp(runtime) {
         res.once('close',()=>controller.abort());
         try {
           const proposal=await (runtime.codexPlan || codexPlan)(input,controller.signal);
-          if(!controller.signal.aborted)return json(res,200,workspace(runtime,{project,rev,type:'agent.plan'},proposal));
+          if(!controller.signal.aborted)return json(res,200,await workspace(runtime,{project,rev,type:'agent.plan'},proposal));
         } catch(err) {
           if(err.status===429&&!controller.signal.aborted)
-            return json(res,200,workspace(runtime,{project,rev,type:'chat',text:'额度用尽'}));
+            return json(res,200,await workspace(runtime,{project,rev,type:'chat',text:'额度用尽'}));
           throw err;
         } finally {planning.delete(project);}
         return;
@@ -185,17 +186,19 @@ export function createApp(runtime) {
         return json(res,200,await compareImages(images));
       }
       if(pathname === '/api/studio/delivery' && req.method==='GET'){
-        return json(res,200,deliveryStatus(runtime.dataDir,{project:url.searchParams.get('project'),version:Number(url.searchParams.get('version'))}));
+        const query={project:url.searchParams.get('project'),version:Number(url.searchParams.get('version'))};
+        const snapshot=runtime.cloud?await runtime.cloud.workspace({project:query.project}):undefined;
+        return json(res,200,deliveryStatus(runtime.dataDir,query,snapshot));
       }
       if(pathname === '/api/studio/deliver'){
         if(!runtime.localOrigin || req.method!=='POST'||req.headers.origin!==runtime.localOrigin()
           || req.headers['content-type']!=='application/json') return json(res,403,{error:'仅允许在桌面工作台确认交付'});
-        return json(res,200,await deliverStudio(runtime.dataDir,await readBody(req,2048)));
+        return json(res,200,await deliverStudio(runtime.dataDir,await readBody(req,2048),undefined,runtime.cloud));
       }
       if (pathname === '/api/studio') {
-        if (req.method === 'GET') return json(res,200,workspace(runtime,{project:url.searchParams.get('id')}));
+        if (req.method === 'GET') return json(res,200,await workspace(runtime,{project:url.searchParams.get('id')}));
         if (req.method === 'POST' && req.headers['content-type'] === 'application/json') {
-          return json(res, 200, workspace(runtime,await readBody(req,8_000_000)));
+          return json(res, 200, await workspace(runtime,await readBody(req,8_000_000)));
         }
         return json(res, 415, { error: '需要 JSON' });
       }

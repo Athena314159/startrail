@@ -1,0 +1,11 @@
+[Unit]
+Description=Startrail private research socket
+
+[Socket]
+ListenStream=/run/startrail-studio.sock
+SocketMode=0660
+SocketGroup=ubuntu
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

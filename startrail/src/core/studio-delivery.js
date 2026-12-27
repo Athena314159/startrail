@@ -37,8 +37,8 @@ function invoke(exe,command,args,content=''){
 }
 
 const reject=(message,status=422)=>{throw Object.assign(new Error(message),{status});};
-function snapshot(dir,{project,version}){
-  const db=JSON.parse(fs.readFileSync(path.join(dir,'studio.json'),'utf8'));
+function snapshot(dir,{project,version},remote){
+  const db=remote?{rev:remote.rev,projects:remote.p?[remote.p]:[]}:JSON.parse(fs.readFileSync(path.join(dir,'studio.json'),'utf8'));
   const p=db.projects.find(q=>q.id===project);
   if(!p||!Number.isInteger(version)||!p.versions[version]) reject('未找到已确认的样本版本。',404);
   const v=p.versions[version];
@@ -58,8 +58,8 @@ function save({file,state}){
   fs.renameSync(file+'.tmp',file);
 }
 
-export function deliveryStatus(dir,req){
-  return {configured:Boolean(executable()),documents:snapshot(dir,req).docs.map(d=>d.state)};
+export function deliveryStatus(dir,req,remote){
+  return {configured:Boolean(executable()),documents:snapshot(dir,req,remote).docs.map(d=>d.state)};
 }
 
 function verifiedURL(value){
@@ -70,15 +70,17 @@ function verifiedURL(value){
 
 // A persisted uncertainty marker precedes every external write. A lost response
 // never causes automatic re-creation. Known links can be rechecked read-only.
-export async function deliverStudio(dir,req,run=invoke){
+export async function deliverStudio(dir,req,run=invoke,cloud){
   if(req.approved!==true)reject('请先明确批准两份文档的发布。',403);
-  const {p,v,rev,docs}=snapshot(dir,req);
+  const remote=cloud?await cloud.workspace({project:req.project}):undefined;
+  const {p,v,rev,docs}=snapshot(dir,req,remote);
   if(rev!==req.rev||!p.locked||p.versions.at(-1)!==v)reject('批次已变化，请重新确认预览。',409);
   if(p.demo||!v.count||audit(p,v).length)reject('请先完成真实样本、证据复核及制作数量确认。');
   const exe=executable();
   if(!exe&&run===invoke)reject('本机未配置飞书 CLI。',503);
   for(const doc of docs){
-    if(snapshot(dir,req).rev!==rev)reject('项目已更新，已停止后续交付。',409);
+    if(cloud)await cloud.claim(dir,req);
+    else if(snapshot(dir,req).rev!==rev)reject('项目已更新，已停止后续交付。',409);
     // Another request may have completed during the preceding await.
     if(fs.existsSync(doc.file))doc.state=JSON.parse(fs.readFileSync(doc.file,'utf8'));
     const s=doc.state;

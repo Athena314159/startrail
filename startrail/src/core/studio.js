@@ -369,6 +369,18 @@ function act(p,a,db){
 export function studio(dir,a={},proposal=null){
   const file=path.join(dir,'studio.json');
   const db=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{rev:0,projects:[]};
+  const previous=db.rev;
+  const result=applyStudio(db,a,proposal);
+  if(db.rev!==previous){
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(file+'.tmp',JSON.stringify(db),{mode:0o600});
+    fs.renameSync(file+'.tmp',file);
+  }
+  return result;
+}
+
+// The caller owns a private snapshot. Commit only after validation and planning succeed.
+export function applyStudio(db,a={},proposal=null){
   let p=db.projects.find(t=>t.id===a.project);
   if(a.type==='memory.export') return {memory:exportMemory(db)};
   let imported;
@@ -422,9 +434,6 @@ export function studio(dir,a={},proposal=null){
       if(!resume)p.memoryRev=(p.memoryRev||0)+1;
     }
     db.rev++;
-    fs.mkdirSync(dir,{recursive:true});
-    fs.writeFileSync(file+'.tmp',JSON.stringify(db),{mode:0o600});
-    fs.renameSync(file+'.tmp',file);
   }
   p ||= db.projects[0];
   const plan=p?researchPlan(p,db):null;

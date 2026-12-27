@@ -682,7 +682,7 @@ function App() {
       </nav>
       <main>
         <header className="crumb">
-          <strong>星迹</strong>
+          <strong>{db.cloud ? '星迹 · 云端' : '星迹'}</strong>
           <ChevronRight />
           <Button size="sm" variant="ghost" onPress={() => show('projects')}>
             研究项目

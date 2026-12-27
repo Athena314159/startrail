@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, cpSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { createRuntime } from '../../src/runtime.js';
+import { openCloud } from '../../src/server/cloud.js';
 import { createApp } from '../../src/server/app.js';
 import { secure, createCenter } from './center.mjs';
 
@@ -39,6 +40,12 @@ async function start() {
   if (!existsSync(libraryDir))
     cpSync(resolve(import.meta.dirname, '../../library'), libraryDir, { recursive: true });
   const runtime = createRuntime({ cwd: state, dataDir: join(state, 'data') });
+  if (process.env.STARTRAIL_CLOUD_SSH) {
+    runtime.cloud = openCloud(process.env.STARTRAIL_CLOUD_SSH, {
+      acceptance: process.env.STARTRAIL_ACCEPTANCE === '1',
+    });
+    app.on('before-quit', () => runtime.cloud.close());
+  }
   runtime.cwd = state;
   runtime.libraryDir = libraryDir;
   const server = createApp(runtime);
@@ -106,6 +113,7 @@ async function start() {
     win.focus();
   });
   win.on('closed', () => {
+    runtime.cloud?.close();
     server.close();
     app.quit();
   });
