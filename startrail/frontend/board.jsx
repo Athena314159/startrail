@@ -132,15 +132,22 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
       (market === '全部市场' || t.posts.some((e) => e.market === market && !e.excluded)),
   );
   const names = [...categories, ...(p.versions.length ? ['竞品调研', '美术 PRD'] : [])];
-  const state = p.paused
-    ? '暂停中'
-    : p.locked
-      ? '已确认'
-      : ready
-        ? '待确认'
-        : n > p.goal
-          ? '超额'
-          : '筛选中';
+  const state =
+    db.plan.status === 'quota'
+      ? '额度已用尽'
+      : p.paused
+        ? '暂停中'
+        : p.locked
+          ? '已确认'
+          : ready
+            ? '待确认'
+            : n > p.goal
+              ? '超额'
+              : db.plan.status === 'exhausted'
+                ? '等待新线索'
+                : !p.trends.length && db.plan.next
+                  ? '等待原帖'
+                  : '筛选中';
   return (
     <>
       <div className="pageTitle">

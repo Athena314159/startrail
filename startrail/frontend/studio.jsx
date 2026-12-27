@@ -89,11 +89,33 @@ function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, su
         ))}
         {hint && <p>{hint}</p>}
         {plan?.next && (
-          <p>
-            下一轮 · {plan.next.market} / {plan.next.platform}
-            <br />
-            {plan.next.query}
-          </p>
+          <div className="roundInfo">
+            <strong>
+              第 {plan.rounds + 1} 轮 · {plan.next.market} / {plan.next.platform}
+            </strong>
+            <p>{plan.next.query}</p>
+            <small>
+              {plan.next.reason}。还缺 {plan.remaining} 个{policy(p).unit}。
+            </small>
+            <small>需本机协助 · 等待原帖回传</small>
+          </div>
+        )}
+        {plan?.decision?.action === 'reduce' && (
+          <p>已超出目标 {plan.decision.extra} 个，请先调整入选样本。</p>
+        )}
+        {plan?.gaps?.length > 0 && !p.locked && !p.demo && (
+          <details>
+            <summary>查看 {plan.gaps.length} 个潜在样本的证据缺口</summary>
+            {plan.gaps.map((g) => (
+              <p key={g.id}>
+                {g.id} {g.name} ·{' '}
+                {[
+                  ...g.missing,
+                  ...(g.unchecked.length ? ['待核图 ' + g.unchecked.join('、')] : []),
+                ].join('、')}
+              </p>
+            ))}
+          </details>
         )}
         {ready && (
           <div className="summaryBox">
@@ -224,7 +246,7 @@ function App() {
     );
     // Refreshing a stale draft must not silently select an older project.
     setDB(db && !p && !action && !id ? { ...next, p: null, brief: '', plan: null } : next);
-    setPanel(null);
+    if (!(panel?.name === 'plan' && action?.type === 'import' && next.plan?.next)) setPanel(null);
     if (action?.type === 'chat' || (next.p?.id !== p?.id && (p || action || id))) setText('');
     if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
   }
@@ -487,6 +509,10 @@ function App() {
           )}
           {name === 'evidence' && (
             <Evidence
+              suggest={(s) => {
+                close();
+                suggest(s);
+              }}
               db={db}
               t={t}
               busy={busy}
@@ -503,6 +529,7 @@ function App() {
           )}
           {(name === 'plan' || name === 'memory') && (
             <Transfer
+              key={db.plan?.next?.id || name}
               memory={name === 'memory'}
               brief={db.brief}
               plan={db.plan}

@@ -1,3 +1,4 @@
+import { compareImages } from '../core/vision.js';
 import {deliverStudio,deliveryStatus} from '../core/studio-delivery.js';
 import { studio } from '../core/studio.js';
 import fs from 'node:fs';
@@ -144,6 +145,12 @@ export function createApp(runtime) {
           });
         }
         return send(res,404,'');
+      }
+      if (pathname === '/api/studio/vision') {
+        if (!runtime.localOrigin || req.method !== 'POST' || req.headers.origin !== runtime.localOrigin()
+          || req.headers['content-type'] !== 'application/json') return json(res,403,{error:'仅允许在本机桌面版对照图片'});
+        const {images} = await readBody(req,8_000_000);
+        return json(res,200,await compareImages(images));
       }
       if(pathname === '/api/studio/delivery' && req.method==='GET'){
         return json(res,200,deliveryStatus(runtime.dataDir,{project:url.searchParams.get('project'),version:Number(url.searchParams.get('version'))}));

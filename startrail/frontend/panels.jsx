@@ -1,3 +1,4 @@
+import { Vision } from './vision.jsx';
 import { policy } from '../src/core/research-types.js';
 import { Document } from './document.jsx';
 import { useRef, useState } from 'react';
@@ -97,7 +98,7 @@ function Copy({ text }) {
   );
 }
 
-export function Evidence({ db, t, save, busy }) {
+export function Evidence({ db, t, save, busy, suggest }) {
   const src = source(db, t);
   return (
     <>
@@ -141,6 +142,12 @@ export function Evidence({ db, t, save, busy }) {
           在对话中输入「移除 {t.posts[0].id}」或「代表图 {t.posts[0].id}」。
         </small>
       </div>
+      {db.desktop && <Vision db={db} t={t} picker={FilePicker} suggest={suggest} />}
+      {!db.p.locked && t.posts.length > 1 && (
+        <small>
+          发现不同款式时，在右侧输入「拆分 {t.id} {t.posts[0].id} 为 新样本名」。可同时填写多个证据编号。
+        </small>
+      )}
       <div className="evidence">
         {t.posts.map((e) => (
           <div key={e.id}>
@@ -165,6 +172,16 @@ export function Evidence({ db, t, save, busy }) {
             <small>
               {e.author}　{e.signal || '热度未知'} · {e.checked ? '已标记核图' : '待核图'}
             </small>
+            {!e.excluded && !db.p.locked && t.state !== '已移除' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() => suggest((e.checked ? '撤销核图 ' : '已核图 ') + e.id)}
+              >
+                {e.checked ? '填入撤销核图指令' : '核对全部原图后，填入核图指令'}
+              </Button>
+            )}
             <section className="row wrap">
               {e.images.map((url, i) => (
                 <a target="_blank" rel="noopener noreferrer" key={i} href={url}>
@@ -267,7 +284,14 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
     </>
   ) : (
     <>
-      <p>将检索单交给 Skydive 执行，粘贴返回的 JSON 或导入文件。可随文件选择本地缩略图。</p>
+      <p>
+        需本机协助。星迹无法监测 Skydive 余额，订阅用完可能继续消耗点数。无法确认仅使用订阅时，请勿启动
+        Skydive。
+      </p>
+      <p>
+        将本轮检索单交给本机 Skydive，回填结果或导入文件。未达标时这里会显示下一轮。若额度耗尽，请停止
+        Skydive，关闭此窗口并在右侧输入「额度用尽」。
+      </p>
       <div className="row wrap">
         <Copy text={brief} />
         <FilePicker
@@ -281,7 +305,7 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
           导入结果
         </FilePicker>
       </div>
-      <small>
+      <small role="status">
         {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个样本　已查 {plan.rounds} 轮
       </small>
       {!!plan.sources?.length && (
@@ -295,6 +319,11 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
             </p>
           ))}
         </details>
+      )}
+      {!!plan.rounds && (
+        <small>
+          {plan.next?.reason} · {plan.next?.query}
+        </small>
       )}
       <textarea id="brief" readOnly value={brief} rows={6} aria-label="检索单" />
       <label htmlFor="batch-result">本轮结果</label>

@@ -47,6 +47,9 @@ swift "$project/desktop/icon.swift" "$staging/Startrail.iconset"
 iconutil -c icns "$staging/Startrail.iconset" -o "$contents/Resources/Startrail.icns"
 swiftc -O -target "$arch-apple-macos13.5" -framework AppKit -framework WebKit \
   "$project/desktop/main.swift" -o "$contents/MacOS/Startrail"
+swiftc -O -target "$arch-apple-macos13.5" -framework Vision -framework ImageIO \
+  "$project/desktop/vision.swift" -o "$contents/Helpers/startrail-vision"
+codesign --force --sign - "$contents/Helpers/startrail-vision"
 codesign --force --sign - "$contents/Helpers/node"
 codesign --force --sign - "$staging/Startrail.app"
 codesign --verify --deep --strict "$staging/Startrail.app"

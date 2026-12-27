@@ -829,3 +829,27 @@ pre,
     padding-top: 20px;
   }
 }
+
+.visualCheck > p, .visionPair figcaption, .roundInfo small {
+  font-size: 13px;
+  color: var(--muted);
+  margin-block: 8px;
+  line-height: 1.6;
+}
+.visualCheck summary { cursor: pointer; }
+.visionPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  margin-block: 16px;
+}
+.visionPair img {
+  width: 100%;
+  height: 148px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: var(--surface);
+}
+.roundInfo small { display: block; }
+.roundInfo { overflow-wrap: anywhere; }

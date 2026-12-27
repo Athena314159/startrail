@@ -88,7 +88,7 @@ function create(text,demo,options){
     });
     balance(p);
     say(p,p.frames?'6 组构图已入选，另有 2 组备选。点开图片查看证据，移除后可输入「恢复 T-001」。':'演示数据与正式研究隔离。点开冰蓝眼妆可核对 8 篇帖子。试着移除一款，再输入「恢复 T-001」。');
-  }else say(p,'订阅通道尚未连接。展开检索单，将任务交给 Skydive，再导入返回的 JSON。可分批导入。');
+  }else say(p,'已生成检索单，尚未访问社媒。每轮按原帖证据重新计数，同款只算一次。');
   return p;
 }
 const hosts={'Instagram':'instagram.com',TikTok:'tiktok.com',Pinterest:'pinterest.com','小红书':'xiaohongshu.com','抖音':'douyin.com',YouTube:'youtube.com',X:'x.com',Facebook:'facebook.com',Reddit:'reddit.com'};
@@ -139,6 +139,38 @@ function ingest(p,b,db){
   balance(p);
   say(p,'新增 '+added+' 篇，跳过重复 '+(b.posts.length-added)+' 篇。');
 }
+function splitTrend(p,s){
+  const match=s.match(/^拆分\s*(T-\d+)\s+(E-\d+(?:[\s、,，]+E-\d+)*)\s*为\s*(.+)$/i);
+  if(!match || !key(match[3]) || match[3].length>256)
+    return say(p,'请指定样本、证据和新名称，例如「拆分 T-001 E-001 E-002 为 新名称」。');
+  const source=p.trends.find(t=>t.id===match[1].toUpperCase());
+  if(!source || source.state==='已移除') return say(p,'请指定一个未移除的样本编号。');
+  const ids=new Set(match[2].toUpperCase().split(/[\s、,，]+/));
+  const posts=source.posts.filter(e=>ids.has(e.id));
+  const keep=source.posts.filter(e=>!ids.has(e.id));
+  if(posts.length!==ids.size || !keep.length) return say(p,'证据必须同属该样本，原样本至少保留一篇。');
+  const name=match[3].trim(), normalized=key(name);
+  if(p.trends.some(t=>key(t.name)===normalized || (t!==source && t.aliases?.includes(normalized))))
+    return say(p,'该名称已有样本，请换一个名称。');
+
+  // Restore the original number when reversing a merge. A partial split gets
+  // a new number and never reuses a number still referenced by another group.
+  const groups=source.mergedGroups||[];
+  const moved=groups.filter(g=>g.posts.every(code=>ids.has(code)));
+  const original=moved.find(g=>g.posts.length===ids.size);
+  if(groups.some(g=>g.names.includes(normalized)) && !moved.some(g=>g.names.includes(normalized)))
+    return say(p,'该名称对应另一组合并证据，请选择整组或换一个名称。');
+  const aliases=unique([normalized,...moved.flatMap(g=>g.names)]);
+  const child={name,posts,id:original?.id||id('T',p.trends.length+1+(p.merged||0)),
+    aliases:aliases.filter(k=>k!==normalized),mergedGroups:moved.filter(g=>g!==original)};
+  if(original) p.merged--;
+  source.posts=keep;
+  source.aliases=(source.aliases||[]).filter(k=>!aliases.includes(k));
+  source.mergedGroups=groups.filter(g=>!g.posts.some(code=>ids.has(code)));
+  p.trends.push(child);
+  balance(p);
+  say(p,source.id+' 保留 '+keep.length+' 篇（'+source.state+'），拆出 '+child.id+' '+name+' '+posts.length+' 篇（'+child.state+'）。还缺 '+gap(p)+' 个。');
+}
 function act(p,a,db){
   const s=String(a.text||'').trim();
   if(!['chat','remove','import'].includes(a.type)) fail('不支持的工作台操作');
@@ -178,16 +210,29 @@ function act(p,a,db){
     setMarkets(p,scope);
     return say(p,'已按 '+scope.join('、')+' 重新核验，入选 '+selected(p).length+' 个。其他市场的证据已保留，输入「恢复全部市场」可重新计入。');
   }
+  if(a.type==='chat' && /^拆分/.test(s)) return splitTrend(p,s);
   const merge=s.match(/^合并\s*(T-\d+)\s*(?:和|与|、|到|\s)\s*(T-\d+)$/i);
   if(merge){
     const [from,to]=merge.slice(1).map(code=>p.trends.find(t=>t.id===code.toUpperCase()));
     if(!from||!to||from===to||[from,to].some(t=>t.state==='已移除')) return say(p,'请指定两个未移除的样本编号。');
     to.posts.push(...from.posts);
-    to.aliases=[...(to.aliases||[]),key(from.name),...(from.aliases||[])];
+    const names=[key(from.name),...(from.aliases||[])];
+    to.aliases=[...(to.aliases||[]),...names];
+    to.mergedGroups=[...(to.mergedGroups||[]),...(from.mergedGroups||[]),
+      {id:from.id,names,posts:from.posts.map(e=>e.id)}];
     p.trends.splice(p.trends.indexOf(from),1);
     p.merged=(p.merged||0)+1;
     balance(p);
     return say(p,from.id+' 已并入 '+to.id+'，保留 '+to.posts.length+' 篇帖子。');
+  }
+  const verify=s.match(/^(已核图|撤销核图)\s*(E-\d+)$/i);
+  if(verify){
+    const t=p.trends.find(t=>t.posts.some(e=>e.id===verify[2].toUpperCase()));
+    const e=t?.posts.find(e=>e.id===verify[2].toUpperCase());
+    if(!e||e.excluded||t.state==='已移除') return say(p,'请指定未移除、市场范围内的一篇证据。');
+    e.checked=verify[1]==='已核图';
+    balance(p);
+    return say(p,verify[1]+' '+e.id+'。'+t.id+' 当前为'+t.state+'。');
   }
   const post=s.match(/^(移除|剔除|删除|恢复|代表图)\s*(E-\d+)$/i);
   if(post){
