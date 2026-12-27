@@ -8,6 +8,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     private var web: WKWebView!
     private var server: Process?
     private var loginProcess: Process?
+    private var instagram: InstagramWindow?
     private var lifetime: Pipe?
     private var home: URL?
     private var stopped = false
@@ -26,6 +27,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "openSkydive")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "openInstagram")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -131,6 +133,21 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     @objc private func reload() { web.reload() }
     @objc private func goBack() { if web.canGoBack { web.goBack() } }
     @objc private func revealData() { NSWorkspace.shared.open(state) }
+    @objc private func openInstagram() {
+        if instagram == nil {
+            // A dedicated persistent store, separate from the local workspace and other profiles.
+            let file = state.appendingPathComponent("instagram-profile-id")
+            let existing = (try? String(contentsOf: file, encoding: .utf8)).flatMap(UUID.init(uuidString:))
+            let profile = existing ?? UUID()
+            if existing == nil {
+                do { try profile.uuidString.write(to: file, atomically: true, encoding: .utf8) }
+                catch { showLoginError("无法保存本机 Instagram 浏览器配置。"); return }
+            }
+            instagram = InstagramWindow(profile: profile)
+        }
+        instagram?.show()
+    }
+
     @objc private func loginXiaohongshu() { login("xiaohongshu", name: "小红书") }
     @objc private func loginDouyin() { login("douyin", name: "抖音") }
 
@@ -228,6 +245,7 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             menu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         }
         addMenu("渠道") { menu in
+            command(menu, "Instagram 账号与验证", #selector(openInstagram), "")
             command(menu, "登录小红书", #selector(loginXiaohongshu), "")
             command(menu, "登录抖音", #selector(loginDouyin), "")
         }
@@ -251,10 +269,15 @@ final class Startrail: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
-        guard message.name == "openSkydive", message.frameInfo.isMainFrame,
+        guard ["openSkydive", "openInstagram"].contains(message.name), message.frameInfo.isMainFrame,
               let url = message.frameInfo.request.url, isLocal(url),
               ["/", "/index.html"].contains(url.path), message.webView === web else {
             replyHandler(nil, "请求来源不正确")
+            return
+        }
+        if message.name == "openInstagram" {
+            openInstagram()
+            replyHandler(instagram != nil, nil)
             return
         }
         let id = "com.openai.sky.dive"

@@ -112,7 +112,11 @@ export function brief(p, plan) {
     '已见原帖 ' + JSON.stringify(posts),
     '待核原帖线索，仅补缺失证据 '+JSON.stringify((p.clues||[]).filter(x=>x.market===market&&x.platform===platform).map(x=>x.url).slice(-10)),
     '已执行查询及游标 ' + JSON.stringify(p.history.map(h => [h.market, h.platform, h.query, h.cursor])),
-    '只读查看公开原帖，禁止登录、修改账户、互动、发送消息或下载。请回到星迹的「检索单与导入」，把 JSON 填入「本轮结果」，点击「核对并导入本轮结果」一次即停。不得确认样本或发布。',
+    ...(platform==='Instagram'?[
+      '只在星迹的「星迹 · Instagram 账号」窗口内查看公开原帖。可在检索单点「打开 Instagram 账号」唤起，复用本机登录状态。不要切换到 Chrome 或其他账号。',
+      '每次需要登录时，在 Instagram 官方账号密码页点一次「钥匙串填充」发起本机授权，然后立即停止并交给用户。遇验证码无需再次填充密码。不要操作保存、清除或登录按钮，禁止查看、索取、输入、复制、记录密码或验证码，不处理安全验证。遇到验证码只交给用户在 Instagram 官网输入。'
+    ]:['只读查看公开原帖，禁止登录。']),
+    '禁止修改账户、互动、发送消息或下载。请回到星迹的「检索单与导入」，把 JSON 填入「本轮结果」，点击「核对并导入本轮结果」一次即停。不得确认样本或发布。',
     '无法提供完整证据时，在同一输入框改填一条简短回执。遇登录或验证填「星迹-'+job.ticket+' 受阻 原因」；只有真实原帖链接填「星迹-'+job.ticket+' 线索 https://原帖地址 简述」；额度用完填「星迹-'+job.ticket+' 额度用尽」。请替换占位文字，不可编造。',
     '返回一个 JSON。保留 jobId 和 query。cursor 是下一页游标或最后查看的帖子标识。已查完时设 done=true。额度用完时改 status 为 quota，停止执行。',
     'posts 每篇一项。work 为跨平台统一的原作品标识。checked 仅在全部图片及相关性核验后填 true。signal 只填可核实的互动数据。capturedAt 可提供实际采集时间（ISO 8601）。可提供 thumbnail 本地预览（JPEG、PNG 或 WebP 的 data URL）。',

@@ -1,3 +1,4 @@
+import { instagramBlocked, looksLikeLogin, authWarning } from '../src/core/studio-auth.js';
 import { policy, primary } from '../src/core/research-types.js';
 import { createRoot } from 'react-dom/client';
 import { useState, useRef, useEffect } from 'react';
@@ -8,6 +9,7 @@ import {
   Database,
   Sun,
   Moon,
+  KeyRound,
   PanelRightClose,
   PanelRightOpen,
   ArrowUp,
@@ -35,6 +37,8 @@ function IconButton({ label, children, ...props }) {
 }
 
 function Assistant({
+  openInstagram,
+  resumeInstagram,
   verifyVideo,
   replan,
   planning,
@@ -105,7 +109,24 @@ function Assistant({
             <p>{m.text}</p>
           </div>
         ))}
-        {hint && <p>{hint}</p>}
+        {instagramBlocked(p) && openInstagram ? (
+          <section className="summaryBox igAccount">
+            <div className="row">
+              <KeyRound size={16} />
+              Instagram 登录与验证
+            </div>
+            <p>请先暂停 Skydive。账号密码可存入本机钥匙串，验证码只在 Instagram 官网填写。</p>
+            <Button size="sm" variant="secondary" onPress={openInstagram} isDisabled={busy}>
+              打开 Instagram 账号
+            </Button>
+            <Button size="sm" variant="ghost" onPress={resumeInstagram} isDisabled={busy}>
+              已完成验证，继续本轮
+            </Button>
+            <small>或输入「换个平台」暂时跳过。</small>
+          </section>
+        ) : (
+          hint && <p>{hint}</p>
+        )}
         {plan?.next && (
           <div className="roundInfo">
             <strong>
@@ -139,6 +160,12 @@ function Assistant({
                     : '按次使用 ChatGPT 登录额度，发送需求、反馈和同市场样本摘要。'}
                 </small>
               </div>
+            )}
+            {plan.next.platform === 'Instagram' && openInstagram && (
+              <Button size="sm" variant="ghost" onPress={openInstagram} isDisabled={busy}>
+                <KeyRound size={15} />
+                Instagram 账号与验证
+              </Button>
             )}
             <small>需本机协助 · 等待原帖回传</small>
           </div>
@@ -228,7 +255,9 @@ function Assistant({
               ? '描述想调研的方向…'
               : p.locked
                 ? '制作 2 款、添加备注或重新筛选…'
-                : '调整研究方向、恢复已移除的样本…'
+                : instagramBlocked(p)
+                  ? '验证码请在 Instagram 窗口填写…'
+                  : '调整研究方向、恢复已移除的样本…'
           }
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -352,6 +381,36 @@ function App() {
     if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
   }
   const execute = (action) => task(() => sync(action));
+  const nativeInstagram = window.webkit?.messageHandlers?.openInstagram;
+  const openInstagram = nativeInstagram
+    ? () =>
+        task(async () => {
+          if (!(await nativeInstagram.postMessage(null)))
+            throw Error('无法打开 Instagram，请从「渠道」菜单重试。');
+        })
+    : null;
+  function resumeInstagram() {
+    if (!instagramBlocked(p)) return;
+    task(async () => {
+      const latest = await request('/api/studio', {
+        project: p.id,
+        rev: db.rev,
+        type: 'chat',
+        text: '继续',
+      });
+      setDB(latest);
+      if (latest.plan?.next?.platform === 'Instagram') show('plan');
+    });
+  }
+  function sendMessage(value) {
+    if (!p) return submit();
+    if ((instagramBlocked(p) || db.plan?.next?.platform === 'Instagram') && looksLikeLogin(value)) {
+      setText('');
+      setError(authWarning);
+      return;
+    }
+    execute({ type: 'chat', text: value });
+  }
   useEffect(() => {
     task(() => sync());
   }, []);
@@ -504,6 +563,11 @@ function App() {
         <IconButton label="团队记忆" onPress={() => show('memory')}>
           <Database />
         </IconButton>
+        {openInstagram && (
+          <IconButton label="Instagram 账号与验证" isDisabled={busy} onPress={openInstagram}>
+            <KeyRound />
+          </IconButton>
+        )}
         <IconButton label="切换明暗" id="theme" onPress={() => setDark(!dark)}>
           {dark ? <Sun /> : <Moon />}
         </IconButton>
@@ -561,12 +625,13 @@ function App() {
       </main>
       {assistantVisible && (
         <Assistant
+          {...{ openInstagram, resumeInstagram }}
           verifyVideo={verifyVideo}
           replan={replan}
           planning={planning}
           stopPlan={() => planning?.abort()}
           {...{ db, n, ready, busy, text, setText, show, suggest }}
-          send={(text) => (p ? execute({ type: 'chat', text }) : submit())}
+          send={sendMessage}
           collapse={() => setSide(false)}
         />
       )}
@@ -634,6 +699,7 @@ function App() {
           )}
           {(name === 'plan' || name === 'memory') && (
             <Transfer
+              openInstagram={openInstagram}
               key={db.plan?.next?.ticket || name}
               memory={name === 'memory'}
               brief={db.brief}

@@ -874,3 +874,6 @@ pre,
 }
 .clue img {width:100%;border-radius:10px;}
 .clue small {color:var(--muted);}
+.igAccount {display:grid; gap:6px;}
+.igAccount p {margin:2px 0 6px;}
+.igAccount small {line-height:1.6; color:var(--muted);}

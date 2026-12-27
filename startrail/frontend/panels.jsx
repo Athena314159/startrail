@@ -282,7 +282,17 @@ export function Delivery({ result, approve, busy }) {
     </>
   );
 }
-export function Transfer({ memory, brief, busy, files, exportMemory, bundle, plan, pasteResult }) {
+export function Transfer({
+  openInstagram,
+  memory,
+  brief,
+  busy,
+  files,
+  exportMemory,
+  bundle,
+  plan,
+  pasteResult,
+}) {
   const [value, setValue] = useState('');
   return memory ? (
     <>
@@ -309,6 +319,11 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
         可使用订阅和已有点数。星迹不购买点数、不调整充值设置。需要中止时请在 Skydive 停止任务。
       </small>
       <div className="row wrap">
+        {plan.next.platform === 'Instagram' && openInstagram && (
+          <Button size="sm" variant="secondary" isDisabled={busy} onPress={openInstagram}>
+            打开 Instagram 账号
+          </Button>
+        )}
         <Copy text={brief} handoff disabled={busy} />
         <FilePicker
           id="upload"
@@ -321,6 +336,12 @@ export function Transfer({ memory, brief, busy, files, exportMemory, bundle, pla
           导入结果
         </FilePicker>
       </div>
+      {plan.next.platform === 'Instagram' && openInstagram && (
+        <small>
+          请使用星迹的 Instagram 窗口。需验证时先停止
+          Skydive，在官网完成验证后重新发送本轮检索单。切勿将密码或验证码填入下方。
+        </small>
+      )}
       <small role="status">
         {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个样本　已查 {plan.rounds} 轮
       </small>

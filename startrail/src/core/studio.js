@@ -1,3 +1,4 @@
+import {looksLikeLogin,authWarning,instagramBlocked} from './studio-auth.js';
 import {videoID} from './studio-youtube.js';
 import {policy,primary,qualifies} from './research-types.js';
 import {resolveOptions,artCount,marketPresets} from './research-options.js';
@@ -130,6 +131,10 @@ function ingest(p,b,db){
     p.paused=true;
     p.pauseReason='blocked';
     p.blocked={market:job.market,platform:job.platform};
+    if(job.platform==='Instagram') {
+      say(p,'Instagram 需要登录或验证。请在账号窗口处理，原检索位置已保留。');
+      return;
+    }
     say(p,job.platform+' 检索受阻。'+(reason||'请检查平台访问权限。')+' 已保留原检索位置，处理后输入「继续」。');
     return;
   }
@@ -199,6 +204,8 @@ function splitTrend(p,s){
 function act(p,a,db){
   const s=String(a.text||'').trim();
   if(!['chat','remove','import'].includes(a.type)) fail('不支持的工作台操作');
+  if(a.type==='chat' && looksLikeLogin(s) &&
+     (instagramBlocked(p)||researchPlan(p,db).next?.platform==='Instagram'))fail(authWarning);
   if(a.type==='chat') say(p,s,true);
   if(a.type==='chat'&&/^重新筛选/.test(s)&&p.locked){
     p.locked=false;
