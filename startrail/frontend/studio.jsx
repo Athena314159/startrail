@@ -1,0 +1,419 @@
+import { createRoot } from 'react-dom/client';
+import { useState, useRef, useEffect } from 'react';
+import { Button, TextArea, Chip, Spinner, Tooltip } from '@heroui/react';
+import {
+  Plus,
+  FolderOpen,
+  Library,
+  Database,
+  Sun,
+  Moon,
+  PanelRightClose,
+  PanelRightOpen,
+  ArrowUp,
+  ChevronRight,
+  Files,
+  Search,
+  Orbit,
+  CheckCircle2,
+} from 'lucide-react';
+import { Board, Start } from './board.jsx';
+import { Delivery, Panel, Evidence, Transfer } from './panels.jsx';
+import { request, importFiles, saveCover } from './api.js';
+
+function IconButton({ label, children, ...props }) {
+  return (
+    <Tooltip delay={400}>
+      <Button isIconOnly variant="ghost" aria-label={label} {...props}>
+        {children}
+      </Button>
+      <Tooltip.Content>{label}</Tooltip.Content>
+    </Tooltip>
+  );
+}
+
+function Assistant({ db, n, ready, busy, send, text, setText, show, collapse, suggest }) {
+  const p = db.p,
+    plan = db.plan,
+    chat = useRef(null);
+  const hint =
+    {
+      quota: '额度耗尽，恢复后输入「继续」。',
+      exhausted: '已完成当前检索单，可增加关键词或市场。',
+      paused: '已暂停，输入「继续」恢复。',
+    }[plan?.status] || '';
+  const posts =
+    p?.trends.filter((t) => t.state === '入选').flatMap((t) => t.posts.filter((e) => !e.excluded)) || [];
+  useEffect(() => {
+    chat.current.scrollTop = chat.current.scrollHeight;
+  }, [p]);
+  return (
+    <aside>
+      <div
+        className="grip"
+        onPointerDown={(e) => e.target.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => {
+          if (e.target.hasPointerCapture(e.pointerId))
+            document.documentElement.style.setProperty(
+              '--side',
+              Math.max(294, Math.min(innerWidth * 0.44, innerWidth - e.clientX)) + 'px',
+            );
+        }}
+      />
+      <header className="row">
+        <Orbit className="accent" />
+        <strong>研究助手</strong>
+        <Chip size="sm" variant="secondary">
+          本地规则
+        </Chip>
+        <IconButton label="收起助手" onPress={collapse}>
+          <PanelRightClose />
+        </IconButton>
+      </header>
+      <div className="chat" ref={chat}>
+        {!p && (
+          <p>输入目标市场、时间和趋势数量。支持本月或近 N 天，市场可选日本、美国、韩国、中国与巴西。</p>
+        )}
+        {p?.chat.map((m, i) => (
+          <div key={i} className={m.user ? 'user' : 'reply'}>
+            {i === 1 && (
+              <div className="speaker">
+                <Orbit />
+                星迹
+              </div>
+            )}
+            <p>{m.text}</p>
+          </div>
+        ))}
+        {hint && <p>{hint}</p>}
+        {plan?.next && (
+          <p>
+            下一轮 · {plan.next.market} / {plan.next.platform}
+            <br />
+            {plan.next.query}
+          </p>
+        )}
+        {ready && (
+          <div className="summaryBox">
+            <div className="row">
+              <CheckCircle2 />
+              样本已达标
+            </div>
+            <p>
+              {n} 个独立趋势，关联 {posts.length} 篇{p.demo ? '模拟' : ''}原帖。确认后生成竞品调研和美术
+              PRD 两份草稿。
+            </p>
+            <Button variant="secondary" size="sm" onPress={() => suggest('确认这批')}>
+              <Files />
+              填入确认指令
+            </Button>
+          </div>
+        )}
+      </div>
+      {p && !p.demo && db.brief && (
+        <Button className="plan" variant="secondary" onPress={() => show('plan')}>
+          <Search />
+          检索单与导入
+        </Button>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim() && !busy) send(text.trim());
+        }}
+      >
+        <TextArea
+          fullWidth
+          id="input"
+          aria-label="研究要求"
+          placeholder={
+            !p
+              ? '描述想研究的趋势…'
+              : p.locked
+                ? '制作 2 款、添加备注或重新筛选…'
+                : '调整研究方向、恢复已移除的趋势…'
+          }
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.nativeEvent.keyCode !== 229
+            ) {
+              e.preventDefault();
+              e.currentTarget.form.requestSubmit();
+            }
+          }}
+          rows={3}
+        />
+        <footer>
+          <small>Shift + Enter 换行</small>
+          <Button type="submit" isIconOnly aria-label="发送" isDisabled={busy || !text.trim()}>
+            <ArrowUp />
+          </Button>
+        </footer>
+      </form>
+      <small className="footnote">订阅未连接 · 不启用付费调用</small>
+    </aside>
+  );
+}
+
+function App() {
+  const [db, setDB] = useState(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const [panel, setPanel] = useState(null),
+    [text, setText] = useState(''),
+    [bundle, setBundle] = useState('');
+  const [dark, setDark] = useState(true),
+    [side, setSide] = useState(true);
+  const [result, setResult] = useState(null);
+  const inFlight = useRef(false);
+  const p = db?.p;
+  const n = p?.trends.filter((t) => t.state === '入选').length;
+  const ready = p && !p.paused && !p.locked && n === p.goal;
+  const small = () => window.matchMedia('(max-width:760px)').matches;
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.classList.toggle('light', !dark);
+  }, [dark]);
+  async function task(fn) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+  function show(name, item) {
+    setPanel({ name, item });
+    setError('');
+    setBundle('');
+  }
+  function close() {
+    setPanel(null);
+    setError('');
+  }
+  function suggest(s) {
+    setText(s);
+    setSide(true);
+    requestAnimationFrame(() => document.getElementById('input')?.focus());
+  }
+  async function sync(action, id) {
+    const next = await request(
+      '/api/studio?id=' + (id || ''),
+      action ? { ...action, project: p?.id, rev: db.rev } : undefined,
+    );
+    setDB(next);
+    setPanel(null);
+    if (next.p?.id !== p?.id || action?.type === 'chat') setText('');
+    if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
+  }
+  const execute = (action) => task(() => sync(action));
+  useEffect(() => {
+    task(() => sync());
+  }, []);
+  function start() {
+    setDB({ ...db, p: null, brief: '', plan: null });
+    close();
+    suggest('');
+  }
+  function review(version, approved = false) {
+    task(async () => {
+      if (!approved) {
+        setResult(null);
+        show('delivery', version);
+      }
+      setResult(
+        await request(
+          approved
+            ? '/api/studio/deliver'
+            : '/api/studio/delivery?project=' + p.id + '&version=' + version,
+          approved ? { project: p.id, version, rev: db.rev, approved: true } : undefined,
+        ),
+      );
+    });
+  }
+  if (!db)
+    return (
+      <div className="empty">
+        {error ? <Button onPress={() => execute()}>{error} · 重试</Button> : <Spinner />}
+      </div>
+    );
+  const name = panel?.name,
+    t = panel?.item;
+  const titles = {
+    projects: '研究项目',
+    memory: '团队记忆',
+    plan: '检索单与导入',
+    delivery: '飞书交付',
+    evidence: t?.id + '　' + t?.name,
+  };
+  return (
+    <div className={'workspace' + (side ? ' withChat' : '')}>
+      <nav>
+        <svg className="mark" viewBox="0 0 40 40" aria-label="星迹">
+          <ellipse
+            cx="20"
+            cy="20"
+            rx="21"
+            ry="8"
+            transform="rotate(-40 20 20)"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            fill="none"
+          />
+          <path d="M20 1Q20 20 38 20Q20 20 20 39Q20 20 2 20Q20 20 20 1" fill="currentColor" />
+        </svg>
+        <IconButton id="new" variant="primary" label="新建研究" onPress={start} isDisabled={busy}>
+          <Plus />
+        </IconButton>
+        <IconButton label="研究项目" className="current" onPress={() => show('projects')}>
+          <FolderOpen />
+        </IconButton>
+        <IconButton label="团队记忆" onPress={() => show('memory')}>
+          <Database />
+        </IconButton>
+        <IconButton label="旧版与资源库" onPress={() => location.assign('/classic')}>
+          <Library />
+        </IconButton>
+        <IconButton label="切换明暗" id="theme" onPress={() => setDark(!dark)}>
+          {dark ? <Sun /> : <Moon />}
+        </IconButton>
+      </nav>
+      <main>
+        <header className="crumb">
+          <strong>星迹</strong>
+          <ChevronRight />
+          <Button size="sm" variant="ghost" onPress={() => show('projects')}>
+            研究项目
+          </Button>
+          <ChevronRight />
+          <span>{!p ? '新建研究' : p.frames ? '构图设计' : p.track}</span>
+          {p?.demo && (
+            <Chip size="sm" variant="soft">
+              示例 · 模拟数据
+            </Chip>
+          )}
+          {!side && (
+            <IconButton label="展开助手" onPress={() => setSide(true)}>
+              <PanelRightOpen />
+            </IconButton>
+          )}
+        </header>
+        {error && !panel && (
+          <div role="alert">
+            {error}
+            <Button size="sm" variant="ghost" onPress={() => task(() => sync(null, p?.id))}>
+              刷新
+            </Button>
+          </div>
+        )}
+        {p ? (
+          <Board
+            key={p.id + String(p.locked)}
+            {...{ db, busy, execute, show, suggest, review, n, ready }}
+          />
+        ) : (
+          <Start {...{ db, execute, suggest }} />
+        )}
+      </main>
+      {side && (
+        <Assistant
+          {...{ db, n, ready, busy, text, setText, show, suggest }}
+          send={(text) => execute({ type: p ? 'chat' : 'new', text })}
+          collapse={() => setSide(false)}
+        />
+      )}
+      {panel && (
+        <Panel title={titles[name]} close={close} busy={busy} error={error}>
+          {name === 'projects' && (
+            <>
+              <div className="row wrap">
+                <Button size="sm" onPress={start}>
+                  <Plus />
+                  新建研究
+                </Button>
+                {db.frames && (
+                  <Button
+                    size="sm"
+                    data-frames
+                    variant="secondary"
+                    onPress={() => execute({ type: 'demo', frames: true })}
+                  >
+                    本地设计示例
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  data-demo
+                  variant="secondary"
+                  onPress={() => execute({ type: 'demo' })}
+                >
+                  美妆示例
+                </Button>
+              </div>
+              {db.projects.map((q) => (
+                <Button
+                  key={q.id}
+                  className="project"
+                  variant={q.id === p?.id ? 'secondary' : 'ghost'}
+                  onPress={() => task(() => sync(null, q.id))}
+                >
+                  <FolderOpen />
+                  {q.demo ? '示例 · ' : ''}
+                  {q.prompt}
+                </Button>
+              ))}
+            </>
+          )}
+          {name === 'evidence' && (
+            <Evidence
+              db={db}
+              t={t}
+              busy={busy}
+              save={(file) =>
+                task(async () => {
+                  await saveCover(p, t, file);
+                  await sync(null, p.id);
+                })
+              }
+            />
+          )}
+          {name === 'delivery' && (
+            <Delivery busy={busy} result={result} approve={() => review(t, true)} />
+          )}
+          {(name === 'plan' || name === 'memory') && (
+            <Transfer
+              memory={name === 'memory'}
+              brief={db.brief}
+              busy={busy}
+              bundle={bundle}
+              files={(files) => task(async () => sync(await importFiles(files, name === 'memory')))}
+              exportMemory={() =>
+                task(async () =>
+                  setBundle(
+                    JSON.stringify(
+                      (await request('/api/studio', { type: 'memory.export' })).memory,
+                      null,
+                      2,
+                    ),
+                  ),
+                )
+              }
+            />
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById('root')).render(<App />);

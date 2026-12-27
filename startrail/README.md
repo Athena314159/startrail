@@ -1,4 +1,12 @@
-# 星迹 4.1
+# 星迹研究台
+
+首页使用 [HeroUI](https://github.com/heroui-inc/heroui) 3.2.9、React 19 和 Tailwind CSS 4。桌面端从本机加载编译好的界面，首次从源码运行请先执行 `npm ci`。运行 `npm start`、`npm test` 或桌面构建脚本时会自动编译界面，也可以执行 `npm run build:ui` 单独构建。源文件位于 `frontend/`，生成的脚本、样式与第三方许可说明位于 `src/ui/dist/`。
+
+HeroUI 版与上一版星迹研究台使用同一个 `~/Library/Application Support/StartrailWorkbench` 目录。请避免同时在两个版本里修改项目。工作台使用本地规则，订阅检索通过检索单手动交接，飞书交付需要明确确认。
+
+## 旧版与检索引擎 4.1
+
+下面的模型配置与检索说明针对 `/classic` 旧版入口。
 
 星迹是跑在你自己电脑上的研究工具。它负责翻页、抓取、去重、时间过滤和打分。默认调用模型，只让模型改写查询、判断要不要延伸、反思补搜和写综述。界面上可以改成纯规则，这时不调用模型。没配密钥时，选择仍是「调用模型」，本次改写会改用规则并写明原因。
 
@@ -19,9 +27,10 @@ cd startrail
 node --version
 ```
 
-核心功能没有第三方 npm 依赖。下面这条用来跑测试：
+安装锁定版本的依赖并运行测试。
 
 ```sh
+npm ci
 npm test
 ```
 

@@ -18,3 +18,4 @@ library/**/*.png
 library/**/*.gif
 library/**/*.mp4
 library/**/*.mov
+src/ui/dist/

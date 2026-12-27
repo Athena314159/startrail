@@ -102,7 +102,15 @@ test('网页接口先确认查询，再执行，并隐藏密钥', async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const page = await fetch(`${base}/`);
-    assert.match(await page.text(), /研究助手/);
+    const studioPage = await page.text();
+    assert.match(studioPage, /研究助手/);
+    for (const file of ['studio.js', 'studio.css']) {
+      assert.ok(studioPage.includes('/' + file));
+      const asset = await fetch(new URL('/' + file, page.url));
+      assert.equal(asset.status, 200);
+      assert.match(asset.headers.get('content-type'), file.endsWith('js') ? /javascript/ : /css/);
+      assert.ok((await asset.text()).length > 0);
+    }
     const html = await (await fetch(new URL('/classic', page.url))).text();
     assert.match(html, /热点/);
     assert.match(html, /论文\/毕设/);

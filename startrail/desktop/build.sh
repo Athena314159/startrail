@@ -17,6 +17,7 @@ if [[ "$app" != *.app || -e "$app" ]]; then
   exit 2
 fi
 
+(cd "$project" && npm run build:ui)
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 contents="$staging/Startrail.app/Contents"
