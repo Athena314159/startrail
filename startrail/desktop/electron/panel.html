@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; form-action 'none'; base-uri 'none'"
+    />
+    <link rel="stylesheet" href="panel.css" />
+    <title>账号管理</title>
+  </head>
+  <body>
+    <header>
+      <strong id="name"></strong><button id="mode"></button><button id="clear">清除</button>
+    </header>
+    <main hidden>
+      <form>
+        <label for="account">账号</label>
+        <input
+          required
+          maxlength="320"
+          autocomplete="off"
+          id="account"
+          placeholder="用户名、邮箱或手机号"
+          spellcheck="false"
+        />
+        <label for="password">密码</label>
+        <div class="password">
+          <input
+            required
+            type="password"
+            autocomplete="off"
+            maxlength="1024"
+            id="password"
+            placeholder="输入密码"
+          /><button type="button" id="show">显示</button>
+        </div>
+        <label><input type="checkbox" id="remember" />在此设备保存账号和密码</label>
+        <label><input type="checkbox" id="auto" disabled />登录失效时自动重新登录</label>
+        <button class="primary" id="submit">登录</button>
+      </form>
+      <section hidden>
+        <h3>已保存在此设备</h3>
+        <p>账号和密码由系统加密，仅供星迹登录 Instagram。</p>
+        <label><input type="checkbox" id="renew" />登录失效时自动重新登录</label>
+        <button class="primary" id="reuse">使用已保存账号登录</button>
+        <button id="replace">更换账号</button>
+      </section>
+      <p id="note" role="status">验证时请暂停 Skydive，在官网输入验证码。</p>
+    </main>
+  </body>
+</html>

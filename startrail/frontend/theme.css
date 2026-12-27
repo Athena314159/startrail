@@ -877,3 +877,65 @@ pre,
 .igAccount {display:grid; gap:6px;}
 .igAccount p {margin:2px 0 6px;}
 .igAccount small {line-height:1.6; color:var(--muted);}
+
+.accountCenter {
+  flex: none;
+  width: clamp(380px, 34vw, 520px);
+}
+.accountCenter > header > button:first-child {
+  margin-left: -8px;
+}
+.accountList {
+  padding: 20px;
+  overflow: auto;
+}
+.accountList > p,
+.pendingAccounts > p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+.accountRow {
+  display: grid;
+  grid-template-columns: 1fr minmax(64px, auto) 64px;
+  gap: 12px;
+  align-items: center;
+  min-height: 60px;
+  border-top: 1px solid var(--line);
+}
+.accountHint,
+.accountFooter {
+  padding: 12px 20px;
+  display: grid;
+  gap: 8px;
+}
+.accountHint .row {
+  justify-content: space-between;
+}
+.accountView {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  color: var(--muted);
+}
+.pendingAccounts {
+  padding: 16px 0;
+  margin-bottom: 16px;
+  border-block: 1px solid var(--line);
+}
+.pendingAccounts > p {
+  margin-block: 4px 12px;
+}
+@media (max-width: 760px) {
+  .accountCenter {
+    width: min(100%, 420px);
+  }
+}
+@media (max-height: 560px) {
+  .accountHint,
+  .accountFooter {
+    padding-block: 4px;
+    gap: 4px;
+  }
+}

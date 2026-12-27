@@ -38,7 +38,63 @@ function readPairs(stdout, count) {
   return result;
 }
 
-// Image data is passed over stdin only. Compare within a batch, never across Vision revisions.
+// Bound dimensions before nativeImage allocates decoded pixels in the desktop process.
+// The UI converts all supported file types (including WebP) to JPEG on a canvas.
+function checkDimensions(data) {
+  const valid = (w, h) => w > 0 && w <= 2048 && h > 0 && h <= 2048;
+  if (data[0] === 0x89 && data.length >= 33 && data.toString('ascii', 12, 16) === 'IHDR') {
+    if (!valid(data.readUInt32BE(16), data.readUInt32BE(20))) throw invalid();
+    for (let pos = 8; pos + 12 <= data.length; pos += 12 + data.readUInt32BE(pos)) {
+      const type = data.toString('ascii', pos + 4, pos + 8);
+      if (type === 'acTL') throw invalid();
+      if (type === 'IDAT') return;
+    }
+  }
+  if (data[0] === 0xff) {
+    let pos = 2;
+    while (pos + 9 <= data.length && data[pos++] === 0xff) {
+      if (data[pos] === 0xff) continue;
+      const marker = data[pos++];
+      const size = data.readUInt16BE(pos);
+      if (size < 2 || pos + size > data.length || marker === 0xda) break;
+      if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+        if (size >= 8 && valid(data.readUInt16BE(pos + 5), data.readUInt16BE(pos + 3))) return;
+        break;
+      }
+      pos += size;
+    }
+  }
+  throw invalid();
+}
+
+// Color/layout distance only. Distances must not be compared with Apple Vision's scale.
+export async function windowsPairs(encoded, nativeImage) {
+  const side = 16;
+  const prints = [];
+  const pairs = [];
+  for (const item of encoded) {
+    const data = Buffer.from(item, 'base64');
+    checkDimensions(data);
+    const image = nativeImage.createFromBuffer(data);
+    if (image.isEmpty()) throw invalid();
+    const pixels = image.resize({width: side, height: side, quality: 'best'}).toBitmap();
+    if (pixels.length !== side * side * 4) throw invalid();
+    prints.push(pixels);
+    // Allow IPC and other platforms to progress between decodes.
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  for (const [left, a] of prints.entries()) {
+    for (let right = left + 1; right < prints.length; right++) {
+      const b = prints[right];
+      let sum = 0;
+      for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2;
+      pairs.push({left, right, distance: Math.sqrt(sum / a.length) / 255});
+    }
+  }
+  return pairs;
+}
+
+// Compare only within a batch, never across platforms or Vision revisions.
 export async function compareImages(images) {
   if (!Array.isArray(images) || images.length < 2 || images.length > 32) {
     throw failure('每次请选择 2 至 32 张缩略图。');
@@ -52,10 +108,14 @@ export async function compareImages(images) {
     if (bytes > 8_000_000) throw failure('缩略图合计过大，请分批对照。', 413);
     return data;
   });
-  if (process.platform !== 'darwin') throw failure('请在星迹 macOS 桌面版中对照图片。', 503);
-  const helper = join(dirname(process.execPath), 'startrail-vision');
   busy = true;
   try {
+    if (process.platform === 'win32' && process.versions.electron) {
+      const {nativeImage} = await import('electron');
+      return await windowsPairs(encoded, nativeImage);
+    }
+    if (process.platform !== 'darwin') throw failure('请在星迹桌面版中对照图片。', 503);
+    const helper = join(process.resourcesPath || dirname(process.execPath), 'startrail-vision');
     return await new Promise((resolve, reject) => {
       const child = execFile(helper, [], {timeout: 45_000, maxBuffer: 64 * 1024}, (err, stdout) => {
         if (err?.code === 2) return reject(invalid());

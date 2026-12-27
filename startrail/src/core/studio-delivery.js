@@ -7,7 +7,7 @@ import {draft,audit} from '../ui/reports.js';
 
 function executable(){
   const fallback=[path.join(os.homedir(),'.npm-global/bin'),'/opt/homebrew/bin','/usr/local/bin',...(process.env.PATH||'').split(path.delimiter)];
-  const paths=process.env.STARTRAIL_LARK_CLI?[process.env.STARTRAIL_LARK_CLI]:fallback.map(dir=>path.join(dir,'lark-cli'));
+  const paths=process.env.STARTRAIL_LARK_CLI?[process.env.STARTRAIL_LARK_CLI]:fallback.map(dir=>path.join(dir,process.platform==='win32'?'lark-cli.exe':'lark-cli'));
   return paths.find(file=>{
     if(!path.isAbsolute(file))return false;
     try{fs.accessSync(file,fs.constants.X_OK);return fs.statSync(file).isFile();}catch{return false;}

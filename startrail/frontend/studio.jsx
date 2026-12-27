@@ -19,6 +19,13 @@ import {
   Orbit,
   CheckCircle2,
 } from 'lucide-react';
+import {
+  AccountCenter,
+  PendingAccounts,
+  hasAccounts,
+  pendingAccounts,
+  useAccounts,
+} from './accounts.jsx';
 import { Start } from './research.jsx';
 import { defaults, infer, resolveOptions } from '../src/core/research-options.js';
 import { Board } from './board.jsx';
@@ -37,6 +44,7 @@ function IconButton({ label, children, ...props }) {
 }
 
 function Assistant({
+  openAccount,
   openInstagram,
   resumeInstagram,
   verifyVideo,
@@ -62,12 +70,16 @@ function Assistant({
       quota: '额度耗尽，恢复后输入「继续」。',
       exhausted: '已完成当前检索单，可增加关键词或市场。',
       paused:
-        p?.pauseReason === 'blocked'
-          ? '输入「继续」重试原平台，或输入「换个平台」保留断点。'
-          : '已暂停，输入「继续」恢复。',
+        ['auth', 'blocked'].includes(p?.pauseReason) && openAccount
+          ? ''
+          : p?.pauseReason === 'blocked'
+            ? '输入「继续」重试原平台，或输入「换个平台」保留断点。'
+            : '已暂停，输入「继续」恢复。',
     }[plan?.status] || '';
   const posts =
-    p?.trends.filter((t) => t.state === '入选').flatMap((t) => t.posts.filter((e) => !e.excluded)) || [];
+    p?.trends
+      .filter((t) => t.state === '入选')
+      .flatMap((t) => t.posts.filter((e) => !e.excluded)) || [];
   useEffect(() => {
     chat.current.scrollTop = chat.current.scrollHeight;
   }, [p]);
@@ -109,6 +121,7 @@ function Assistant({
             <p>{m.text}</p>
           </div>
         ))}
+        {openAccount && <PendingAccounts db={db} open={openAccount} />}
         {instagramBlocked(p) && openInstagram ? (
           <section className="summaryBox igAccount">
             <div className="row">
@@ -161,6 +174,17 @@ function Assistant({
                 </small>
               </div>
             )}
+            {openAccount && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => openAccount(plan.next.platform)}
+                isDisabled={busy}
+              >
+                <KeyRound />
+                {plan.next.platform} 账号与验证
+              </Button>
+            )}
             {plan.next.platform === 'Instagram' && openInstagram && (
               <Button size="sm" variant="ghost" onPress={openInstagram} isDisabled={busy}>
                 <KeyRound size={15} />
@@ -179,7 +203,11 @@ function Assistant({
                 <a target="_blank" rel="noopener noreferrer" href={c.url}>
                   {c.market} · {c.platform} ↗ {c.meta?.title}
                 </a>
-                {c.meta ? <small>{c.meta.author} · 已核标题和频道，画面待核</small> : <p>{c.note}</p>}
+                {c.meta ? (
+                  <small>{c.meta.author} · 已核标题和频道，画面待核</small>
+                ) : (
+                  <p>{c.note}</p>
+                )}
                 {c.meta && (
                   <details>
                     <summary>原始回执</summary>
@@ -255,9 +283,11 @@ function Assistant({
               ? '描述想调研的方向…'
               : p.locked
                 ? '制作 2 款、添加备注或重新筛选…'
-                : instagramBlocked(p)
-                  ? '验证码请在 Instagram 窗口填写…'
-                  : '调整研究方向、恢复已移除的样本…'
+                : pendingAccounts(p).length
+                  ? '验证码请在平台官网填写…'
+                  : instagramBlocked(p)
+                    ? '验证码请在 Instagram 窗口填写…'
+                    : '调整研究方向、恢复已移除的样本…'
           }
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -307,7 +337,9 @@ function App() {
   const inFlight = useRef(false);
   const [planning, setPlanning] = useState(null);
   function verifyVideo(url) {
-    task(async () => setDB(await request('/api/studio/video', { project: p.id, rev: db.rev, url })));
+    task(async () =>
+      setDB(await request('/api/studio/video', { project: p.id, rev: db.rev, url })),
+    );
   }
   function replan() {
     task(async () => {
@@ -328,6 +360,50 @@ function App() {
     });
   }
   const p = db?.p;
+  const accounts = useAccounts(p, busy, (platform) => {
+    task(async () => {
+      const latest = await request('/api/studio', {
+        type: 'account.resume',
+        platform,
+        project: p.id,
+        rev: db.rev,
+      });
+      setDB(latest);
+      if (accounts.view?.platform === platform) {
+        accounts.close();
+        setSide(true);
+      }
+    });
+  });
+  async function launchPlatform(emptyReceipt) {
+    const job = db.plan.next;
+    let ready = false;
+    await task(async () => {
+      // Only a fresh status from this specific open can suspend a platform.
+      // Loading errors, old directory entries, and partial receipts must not
+      // advance the queue or replace an already typed response.
+      let status;
+      const stop = window.startrail.onAccount((account) => {
+        if (account.platform === job.platform) status = account.status;
+      });
+      try {
+        ready = await window.startrail.launchPlatform(job.platform);
+      } finally {
+        stop();
+      }
+      if (!ready && emptyReceipt && ['login', 'challenge'].includes(status)) {
+        await sync({
+          type: 'import',
+          batch: { jobId: job.id, query: job.query, status: 'blocked', posts: [] },
+        });
+      }
+    });
+    return ready;
+  }
+  function openAccount(platform, mode) {
+    close();
+    accounts.open(platform, mode);
+  }
   const n = p?.trends.filter((t) => t.state === '入选').length;
   const ready = p && !p.paused && !p.locked && n === p.goal;
   const small = () => window.matchMedia('(max-width:760px)').matches;
@@ -359,11 +435,18 @@ function App() {
     setError('');
   }
   function suggest(s) {
+    accounts.close();
     setText(s);
     setSide(true);
     requestAnimationFrame(() => document.getElementById('input')?.focus());
   }
   async function sync(action, id) {
+    if (hasAccounts && action?.type === 'import' && action.batch?.status === 'blocked') {
+      // An access checkpoint never needs the free-form explanation or page contents.
+      const { query, jobId, posts } = action.batch;
+      if (!Array.isArray(posts) || posts.length) throw Error('受阻回执不能包含原帖。');
+      action = { type: 'import', batch: { query, jobId, status: 'blocked', posts: [] } };
+    }
     const next = await request(
       '/api/studio?id=' + (id || ''),
       action ? { ...action, project: p?.id, rev: db.rev } : undefined,
@@ -377,11 +460,16 @@ function App() {
       next.plan?.next
     ))
       setPanel(null);
+    if (next.p?.id !== p?.id) accounts.close();
+    if (action?.type === 'import' && action.batch?.status === 'blocked') {
+      const platform = db.plan?.next?.platform;
+      if (pendingAccounts(next.p).includes(platform)) openAccount(platform, 'browse');
+    }
     if (action?.type === 'chat' || (next.p?.id !== p?.id && (p || action || id))) setText('');
     if (small() && next.p && (!action || action.type === 'demo' || next.p.locked)) setSide(false);
   }
   const execute = (action) => task(() => sync(action));
-  const nativeInstagram = window.webkit?.messageHandlers?.openInstagram;
+  const nativeInstagram = !hasAccounts && window.webkit?.messageHandlers?.openInstagram;
   const openInstagram = nativeInstagram
     ? () =>
         task(async () => {
@@ -403,6 +491,11 @@ function App() {
     });
   }
   function sendMessage(value) {
+    if (hasAccounts && looksLikeLogin(value)) {
+      setText('');
+      setError('登录信息和验证码仅在账号管理中填写，请勿发送到研究对话。');
+      return;
+    }
     if (!p) return submit();
     if ((instagramBlocked(p) || db.plan?.next?.platform === 'Instagram') && looksLikeLogin(value)) {
       setText('');
@@ -499,6 +592,7 @@ function App() {
     </div>
   ));
   function start() {
+    accounts.close();
     setDB({ ...db, p: null, brief: '', plan: null });
     close();
     setManual({});
@@ -528,7 +622,7 @@ function App() {
         {error ? <Button onPress={() => execute()}>{error} · 重试</Button> : <Spinner />}
       </div>
     );
-  const assistantVisible = !p || side;
+  const assistantVisible = !p || side || !!accounts.view;
   const name = panel?.name,
     t = panel?.item;
   const titles = {
@@ -557,12 +651,26 @@ function App() {
         <IconButton id="new" variant="primary" label="新建研究" onPress={start} isDisabled={busy}>
           <Plus />
         </IconButton>
-        <IconButton label="研究项目" className="current" onPress={() => show('projects')}>
+        <IconButton
+          label="研究项目"
+          className={accounts.view ? '' : 'current'}
+          onPress={() => show('projects')}
+        >
           <FolderOpen />
         </IconButton>
         <IconButton label="团队记忆" onPress={() => show('memory')}>
           <Database />
         </IconButton>
+        {hasAccounts && (
+          <IconButton
+            label="账号管理"
+            aria-pressed={!!accounts.view}
+            className={accounts.view ? 'current' : ''}
+            onPress={() => (accounts.view ? accounts.close() : openAccount())}
+          >
+            <KeyRound />
+          </IconButton>
+        )}
         {openInstagram && (
           <IconButton label="Instagram 账号与验证" isDisabled={busy} onPress={openInstagram}>
             <KeyRound />
@@ -623,17 +731,30 @@ function App() {
           />
         )}
       </main>
-      {assistantVisible && (
-        <Assistant
-          {...{ openInstagram, resumeInstagram }}
-          verifyVideo={verifyVideo}
-          replan={replan}
-          planning={planning}
-          stopPlan={() => planning?.abort()}
-          {...{ db, n, ready, busy, text, setText, show, suggest }}
-          send={sendMessage}
-          collapse={() => setSide(false)}
+      {accounts.view ? (
+        <AccountCenter
+          {...{ accounts, db, n }}
+          suspended={!!panel}
+          showPlan={() => {
+            accounts.close();
+            setSide(true);
+            show('plan');
+          }}
         />
+      ) : (
+        assistantVisible && (
+          <Assistant
+            openAccount={hasAccounts ? openAccount : null}
+            {...{ openInstagram, resumeInstagram }}
+            verifyVideo={verifyVideo}
+            replan={replan}
+            planning={planning}
+            stopPlan={() => planning?.abort()}
+            {...{ db, n, ready, busy, text, setText, show, suggest }}
+            send={sendMessage}
+            collapse={() => setSide(false)}
+          />
+        )
       )}
       {panel && (
         <Panel title={titles[name]} close={close} busy={busy} error={error}>
@@ -699,12 +820,16 @@ function App() {
           )}
           {(name === 'plan' || name === 'memory') && (
             <Transfer
+              launchPlatform={launchPlatform}
+              openAccount={hasAccounts ? openAccount : null}
               openInstagram={openInstagram}
               key={db.plan?.next?.ticket || name}
               memory={name === 'memory'}
               brief={db.brief}
               plan={db.plan}
-              pasteResult={(value) => task(async () => sync(await parseHandoff(value, db.plan.next)))}
+              pasteResult={(value) =>
+                task(async () => sync(await parseHandoff(value, db.plan.next)))
+              }
               busy={busy}
               bundle={bundle}
               files={(files) => task(async () => sync(await importFiles(files, name === 'memory')))}

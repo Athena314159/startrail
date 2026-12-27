@@ -136,7 +136,9 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
     db.plan.status === 'quota'
       ? '额度已用尽'
       : p.paused
-        ? '暂停中'
+        ? p.pauseReason === 'auth'
+          ? '等待验证'
+          : '暂停中'
         : p.locked
           ? '已确认'
           : ready
@@ -173,7 +175,12 @@ export function Board({ db, busy, execute, show, suggest, review, n, ready }) {
             </strong>
             <small>{policy(p).unit}入选</small>
           </div>
-          <ProgressBar aria-label="入选进度" value={Math.min(n, p.goal)} maxValue={p.goal} size="sm">
+          <ProgressBar
+            aria-label="入选进度"
+            value={Math.min(n, p.goal)}
+            maxValue={p.goal}
+            size="sm"
+          >
             <ProgressBar.Track>
               <ProgressBar.Fill />
             </ProgressBar.Track>

@@ -4,6 +4,10 @@
 
 HeroUI 版与上一版星迹研究台使用同一个 `~/Library/Application Support/StartrailWorkbench` 目录。请避免同时在两个版本里修改项目。工作台使用本地规则，订阅检索通过检索单手动交接，飞书交付需要明确确认。
 
+## 跨平台桌面试用版 5.0
+
+使用 `npm run desktop` 启动 Electron 桌面端。Windows 和 macOS 共用账号中心与检索队列。具体用法、测试与打包命令见[跨平台账号与检索](docs/desktop-accounts.md)。旧版 Instagram 钥匙串说明仅适用于 Swift 版。
+
 ## 旧版与检索引擎 4.1
 
 下面的模型配置与检索说明针对 `/classic` 旧版入口。

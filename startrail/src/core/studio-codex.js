@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, win32 } from 'node:path';
 import { primary } from './research-types.js';
 import { clean } from './studio-skills.js';
 
@@ -75,7 +75,15 @@ function execute(file, args, cwd, env, stdin, signal) {
     const child = execFile(
       file,
       args,
-      { cwd, env, signal, timeout: stdin ? 75000 : 7000, maxBuffer: 1048576, killSignal: 'SIGTERM' },
+      {
+        cwd,
+        env,
+        signal,
+        windowsHide: true,
+        timeout: stdin ? 75000 : 7000,
+        maxBuffer: 1048576,
+        killSignal: 'SIGTERM',
+      },
       (err, stdout, stderr) => {
         const logs = stdout + '\n' + stderr;
         if (err) {
@@ -101,16 +109,63 @@ function execute(file, args, cwd, env, stdin, signal) {
     child.stdin.end(stdin);
   });
 }
-export async function codexPlan(input, signal) {
-  const home = homedir();
+// Execute the native CLI directly. npm's cmd and PowerShell shims require a shell.
+export function windowsCodexRuntime(home, source, arch, temp, exists = existsSync) {
+  const root = source.SystemRoot || 'C:\\Windows';
+  const appData = source.APPDATA || win32.join(home, 'AppData', 'Roaming');
+  const dirs = new Set([
+    win32.join(home, '.local', 'bin'),
+    win32.join(appData, 'npm'),
+    ...(source.PATH || '').split(';').map((dir) => dir.trim().replace(/^"(.*)"$/, '$1')),
+  ]);
+  const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64';
+  let tool;
+  for (const dir of dirs) {
+    // Never resolve a binary from the current directory or a network share.
+    if (!/^[a-z]:[\\/]/i.test(dir)) continue;
+    const modules = win32.join(dir, 'node_modules', '@openai');
+    const pkg = 'codex-win32-' + arch;
+    const candidates = [win32.join(dir, 'codex.exe')];
+    if (exists(win32.join(modules, 'codex'))) {
+      for (const base of [
+        win32.join(modules, 'codex', 'node_modules', '@openai', pkg),
+        win32.join(modules, pkg),
+        win32.join(modules, 'codex'),
+      ]) {
+        const target = win32.join(base, 'vendor', cpu + '-pc-windows-msvc');
+        for (const folder of ['bin', 'codex'])
+          candidates.push(win32.join(target, folder, 'codex.exe'));
+      }
+    }
+    tool = candidates.find(exists);
+    if (tool) break;
+  }
+  if (!tool) return {};
+  return {
+    tool,
+    env: {
+      HOME: home,
+      USERPROFILE: home,
+      APPDATA: appData,
+      LOCALAPPDATA: source.LOCALAPPDATA || win32.join(home, 'AppData', 'Local'),
+      SystemRoot: root,
+      PATH: [win32.dirname(tool), win32.join(root, 'System32'), root].join(';'),
+      TEMP: temp,
+      TMP: temp,
+    },
+  };
+}
+
+function localCodexRuntime(home) {
+  if (process.platform === 'win32')
+    return windowsCodexRuntime(home, process.env, process.arch, tmpdir());
   const tool = [
     join(home, '.npm-global/bin/codex'),
     '/opt/homebrew/bin/codex',
     '/usr/local/bin/codex',
     '/Applications/ChatGPT.app/Contents/Resources/codex',
   ].find(existsSync);
-  if (!tool) throw failure('未找到本机 Codex CLI。可继续使用本地检索单。', 503);
-  const cwd = mkdtempSync(join(tmpdir(), 'startrail-plan-'));
+  if (!tool) return {};
   // Only the installed CLI handles authentication. Never forward API keys or app tokens.
   const env = {
     HOME: home,
@@ -125,6 +180,13 @@ export async function codexPlan(input, signal) {
     TMPDIR: tmpdir(),
     LANG: 'en_US.UTF-8',
   };
+  return { tool, env };
+}
+
+export async function codexPlan(input, signal) {
+  const { tool, env } = localCodexRuntime(homedir());
+  if (!tool) throw failure('未找到本机 Codex CLI。可继续使用本地检索单。', 503);
+  const cwd = mkdtempSync(join(tmpdir(), 'startrail-plan-'));
   try {
     const auth = await execute(tool, ['login', 'status'], cwd, env, null, signal);
     if (!/Logged in using ChatGPT/i.test(auth.logs))

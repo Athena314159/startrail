@@ -53,7 +53,12 @@ export function FilePicker({
   const ref = useRef(null);
   return (
     <>
-      <Button variant="secondary" size="sm" isDisabled={disabled} onPress={() => ref.current.click()}>
+      <Button
+        variant="secondary"
+        size="sm"
+        isDisabled={disabled}
+        onPress={() => ref.current.click()}
+      >
         {children}
       </Button>
       <input
@@ -73,8 +78,11 @@ export function FilePicker({
   );
 }
 
-function Copy({ text, handoff = false, disabled = false }) {
+function Copy({ text, handoff, launchPlatform, disabled = false }) {
+  const desktop = window.startrail;
+  const skydive = window.webkit?.messageHandlers?.openSkydive;
   const [status, setStatus] = useState('');
+  const [launching, setLaunching] = useState(false);
   async function copy() {
     const el = document.createElement('textarea');
     el.value = text;
@@ -88,12 +96,23 @@ function Copy({ text, handoff = false, disabled = false }) {
         return;
       }
       setStatus('已复制');
-      if (handoff && window.webkit?.messageHandlers?.openSkydive) {
+      if (handoff && (desktop || skydive)) {
         try {
-          const active = await window.webkit.messageHandlers.openSkydive.postMessage(null);
+          setLaunching(true);
+          if (desktop) {
+            setStatus('正在打开 ' + handoff);
+            const ready = await launchPlatform();
+            if (!ready) {
+              setStatus('已复制，请检查平台窗口');
+              return;
+            }
+          }
+          const active = desktop ? await desktop.openSkydive() : await skydive.postMessage(null);
           setStatus(active ? '已复制，粘贴后发送' : '请手动打开 Skydive');
         } catch {
           setStatus('请手动打开 Skydive');
+        } finally {
+          setLaunching(false);
         }
       }
     } finally {
@@ -103,14 +122,15 @@ function Copy({ text, handoff = false, disabled = false }) {
     }
   }
   return (
-    <Button size="sm" variant={handoff ? 'primary' : 'secondary'} isDisabled={disabled} onPress={copy}>
+    <Button
+      size="sm"
+      variant={handoff ? 'primary' : 'secondary'}
+      isDisabled={disabled || launching}
+      onPress={copy}
+    >
       {status === '已复制' ? <Check /> : <CopyIcon />}
       {status ||
-        (handoff
-          ? window.webkit?.messageHandlers?.openSkydive
-            ? '复制并打开 Skydive'
-            : '复制给 Skydive'
-          : '复制内容')}
+        (handoff ? (desktop || skydive ? '复制并打开 Skydive' : '复制给 Skydive') : '复制内容')}
     </Button>
   );
 }
@@ -162,7 +182,8 @@ export function Evidence({ db, t, save, busy, suggest }) {
       {db.desktop && <Vision db={db} t={t} picker={FilePicker} suggest={suggest} />}
       {!db.p.locked && t.posts.length > 1 && (
         <small>
-          发现不同款式时，在右侧输入「拆分 {t.id} {t.posts[0].id} 为 新样本名」。可同时填写多个证据编号。
+          发现不同款式时，在右侧输入「拆分 {t.id} {t.posts[0].id} 为
+          新样本名」。可同时填写多个证据编号。
         </small>
       )}
       <div className="evidence">
@@ -283,6 +304,8 @@ export function Delivery({ result, approve, busy }) {
   );
 }
 export function Transfer({
+  openAccount,
+  launchPlatform,
   openInstagram,
   memory,
   brief,
@@ -319,12 +342,27 @@ export function Transfer({
         可使用订阅和已有点数。星迹不购买点数、不调整充值设置。需要中止时请在 Skydive 停止任务。
       </small>
       <div className="row wrap">
+        {openAccount && (
+          <Button
+            size="sm"
+            variant="secondary"
+            isDisabled={busy || !!value}
+            onPress={() => openAccount(plan.next.platform)}
+          >
+            {plan.next.platform} 账号与验证
+          </Button>
+        )}
         {plan.next.platform === 'Instagram' && openInstagram && (
           <Button size="sm" variant="secondary" isDisabled={busy} onPress={openInstagram}>
             打开 Instagram 账号
           </Button>
         )}
-        <Copy text={brief} handoff disabled={busy} />
+        <Copy
+          text={brief}
+          handoff={plan.next.platform}
+          launchPlatform={() => launchPlatform(!value.trim())}
+          disabled={busy}
+        />
         <FilePicker
           id="upload"
           multiple
@@ -336,6 +374,12 @@ export function Transfer({
           导入结果
         </FilePicker>
       </div>
+      {openAccount && (
+        <small>
+          请使用星迹打开的平台窗口。需登录时请先停止
+          Skydive，再到账号管理完成验证。下方仅填写检索结果。
+        </small>
+      )}
       {plan.next.platform === 'Instagram' && openInstagram && (
         <small>
           请使用星迹的 Instagram 窗口。需验证时先停止
@@ -343,7 +387,8 @@ export function Transfer({
         </small>
       )}
       <small role="status">
-        {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个样本　已查 {plan.rounds} 轮
+        {plan.next?.market} · {plan.next?.platform}　还缺 {plan.remaining} 个样本　已查{' '}
+        {plan.rounds} 轮
       </small>
       {!!plan.sources?.length && (
         <details>
@@ -366,6 +411,7 @@ export function Transfer({
       <label htmlFor="batch-result">本轮结果</label>
       <textarea
         id="batch-result"
+        readOnly={busy}
         rows={4}
         placeholder={'等待星迹-' + plan.next.ticket + ' 回执或本轮 JSON'}
         value={value}

@@ -1,8 +1,9 @@
+import {accountCenter, restorePlatform, suspendPlatform, waitingFor} from './studio-scheduler.js';
 import {looksLikeLogin,authWarning,instagramBlocked} from './studio-auth.js';
 import {videoID} from './studio-youtube.js';
 import {policy,primary,qualifies} from './research-types.js';
-import {resolveOptions,artCount,marketPresets} from './research-options.js';
-import { markets, brief, prepareBatch, finishBatch, researchPlan } from './studio-plan.js';
+import {channels,resolveOptions,artCount,marketPresets} from './research-options.js';
+import { activeSheet, syncAuthPause, markets, brief, prepareBatch, finishBatch, researchPlan } from './studio-plan.js';
 import { exportMemory, importMemory } from './studio-memory.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -120,6 +121,7 @@ function ingest(p,b,db){
     const url=postURL(b.url,job.platform);
     if(p.trends.some(t=>t.posts.some(e=>e.url===url)) || p.clues?.some(c=>c.url===url)) fail('该链接已记录，请继续核查原帖。');
     const note=typeof b.reason==='string'?b.reason.trim().slice(0,180):'';
+    if(accountCenter()&&looksLikeLogin(note))fail('待核线索不能包含密码或验证码。');
     (p.clues??=[]).push({url,market:job.market,platform:job.platform,note});
     p.handoffSeq=(p.handoffSeq||0)+1;
     say(p,'已保存一条待核线索。请补齐作者、日期和图集后再计入样本。');
@@ -127,6 +129,14 @@ function ingest(p,b,db){
   }
   if(b?.status==='blocked'){
     if(!job.id || b.query!==job.query || !Array.isArray(b.posts) || b.posts.length)fail('受阻回执须匹配本轮检索单，且 posts 为空。');
+    if(accountCenter()){
+      suspendPlatform(p,job);
+      const next=activeSheet(p);
+      say(p,job.platform+' 等待登录或验证，已保留原检索位置。'+(next
+        ? '当前检索单已切换到'+next.market+' · '+next.platform+'。'
+        : '其他渠道暂无可执行任务。完成验证后将恢复检索单。'));
+      return;
+    }
     const reason=typeof b.reason==='string'?b.reason.trim().slice(0,140):'';
     p.paused=true;
     p.pauseReason='blocked';
@@ -204,8 +214,10 @@ function splitTrend(p,s){
 function act(p,a,db){
   const s=String(a.text||'').trim();
   if(!['chat','remove','import'].includes(a.type)) fail('不支持的工作台操作');
-  if(a.type==='chat' && looksLikeLogin(s) &&
-     (instagramBlocked(p)||researchPlan(p,db).next?.platform==='Instagram'))fail(authWarning);
+  if(a.type==='chat' && looksLikeLogin(s)){
+    if(accountCenter())fail('请在对应平台的官方页面填写登录信息或验证码。研究对话不接收这些内容。');
+    if(instagramBlocked(p)||researchPlan(p,db).next?.platform==='Instagram')fail(authWarning);
+  }
   if(a.type==='chat') say(p,s,true);
   if(a.type==='chat'&&/^重新筛选/.test(s)&&p.locked){
     p.locked=false;
@@ -295,7 +307,20 @@ function act(p,a,db){
     balance(p);
     return say(p,(restore?'已恢复 ':'已移除 ')+t.id+' '+t.name+'。'+(selected(p).length>p.goal?'已超额，请移除多余项。':gap(p)?'还缺 '+gap(p)+' 个'+policy(p).unit+'。':'已达到目标。'));
   }
+  const retry=accountCenter() && s.match(/^重试\s*(.+?)[。！!]?$/);
+  if(retry){
+    const name=channels.find(channel=>channel.toLowerCase()===retry[1].toLowerCase());
+    if(name){
+      if(!waitingFor(p,name))return say(p,name+' 当前没有待恢复的登录断点。');
+      restorePlatform(p,name,activeSheet(p));
+      return say(p,name+' 已重新排队，沿用原检索位置。请在平台窗口核对登录状态。');
+    }
+  }
   if(s==='恢复受阻平台'){
+    if(!accountCenter() && p.authPending?.length){
+      for(const platform of p.authPending) restorePlatform(p,platform,activeSheet(p));
+      return say(p,'已重新加入受阻平台，请核对账号登录状态。');
+    }
     if(!p.skipped?.length)return say(p,'没有已跳过的平台。');
     p.skipped=[];
     return say(p,'已恢复原平台队列，保留各自的检索位置。');
@@ -314,9 +339,16 @@ function act(p,a,db){
   if(/^(暂停|继续暂停|额度用尽|额度耗尽)/.test(s)){
     p.paused=true;
     if(s.startsWith('额度'))p.pauseReason='quota';
+    else if(p.pauseReason==='auth'||p.pauseReason==='blocked')p.pauseReason='manual';
     return say(p,p.pauseReason==='quota'?'订阅额度已用尽。已保存进度，确认额度恢复后输入「继续」。':'已暂停，保留当前进度。输入「继续」恢复。');
   }
-  if(/^(继续|额度已恢复|恢复检索)[。！!]?$/.test(s)){p.paused=false;delete p.pauseReason;delete p.blocked;return say(p,'已恢复。原有证据与查询记录保留。');}
+  if(/^(继续|额度已恢复|恢复检索)[。！!]?$/.test(s)){
+    p.paused=false;
+    delete p.pauseReason;
+    delete p.blocked;
+    syncAuthPause(p);
+    return say(p,p.paused?'仍有平台等待登录，请在账号管理中完成验证。':'已恢复。原有证据与查询记录保留。');
+  }
   if(/^(确认这批|这批可以|确认样本|确认)(?:[，, ]*选\s*\d+\s*款(?:给美术做)?)?[。！!]?$/.test(s)){
     if(selected(p).length!==p.goal) return say(p,'请先将入选数调整到 '+p.goal+' 个。');
     const production=Number.isNaN(count)?p.production:count;
@@ -329,6 +361,7 @@ function act(p,a,db){
     p.focus=matchingMarkets(s);
     setMarkets(p,unique([...p.markets,...p.focus]));
   }
+  delete p.inFlight;
   p.notes.push(s);
   say(p,'已记入下一轮检索单。'+(p.focus.length?'优先 '+p.focus.join('、')+'。':'')+'已有样本未改变。');
 }
@@ -339,7 +372,11 @@ export function studio(dir,a={},proposal=null){
   let p=db.projects.find(t=>t.id===a.project);
   if(a.type==='memory.export') return {memory:exportMemory(db)};
   let imported;
-  if(a.type){
+  const resume=a.type==='account.resume';
+  if(resume&&(!accountCenter()||!p||!channels.includes(a.platform)))fail('请选择当前项目的账号平台。');
+  // A repeated connection event must not create messages, change the revision,
+  // or mark a second attempt as successful.
+  if(a.type&&(!resume||waitingFor(p,a.platform))){
     if(a.rev!==db.rev) throw Object.assign(new Error('项目已更新，请刷新后重试'),{status:409});
     if(a.type==='preset.save'||a.type==='preset.delete'){
       const name=String(a.name||'').trim();
@@ -355,11 +392,15 @@ export function studio(dir,a={},proposal=null){
     }else if(a.type==='memory.import'){
       imported=importMemory(db,a.bundle);
     }else if(a.type==='new'||a.type==='demo'){
+      if(accountCenter() && a.type==='new' && looksLikeLogin(a.text))fail('请在对应平台的官方页面填写登录信息或验证码。');
       p=a.type==='demo'?create(a.frames?'本月日本、美国、韩国电影感设计 6 个趋势':'本月日本、韩国、美国美妆 6 个趋势',true):create(String(a.text||''),false,a.options);
       db.projects.unshift(p);
     }else{
       if(!p) fail('找不到项目');
-      if(a.type==='clue.verify' && proposal){
+      if(resume){
+        restorePlatform(p,a.platform,activeSheet(p));
+        say(p,a.platform+' 已重新加入队列，保留原检索位置。');
+      }else if(a.type==='clue.verify' && proposal){
         const clue=p.clues?.find(c=>c.platform==='YouTube' && c.url===a.url);
         if(!clue||p.locked||p.paused||p.demo)fail('当前不能核对这条线索。');
         clue.meta=proposal;
@@ -375,8 +416,10 @@ export function studio(dir,a={},proposal=null){
       }else act(p,a,db);
     }
     if(p&&a.type!=='memory.import'){
+      if(a.type==='agent.plan')delete p.inFlight;
+      syncAuthPause(p);
       p.updated=new Date().toISOString();
-      p.memoryRev=(p.memoryRev||0)+1;
+      if(!resume)p.memoryRev=(p.memoryRev||0)+1;
     }
     db.rev++;
     fs.mkdirSync(dir,{recursive:true});

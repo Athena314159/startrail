@@ -19,3 +19,4 @@ library/**/*.gif
 library/**/*.mp4
 library/**/*.mov
 src/ui/dist/
+/desktop-dist/

@@ -17,7 +17,12 @@
     "login:douyin": "node scripts/login-browser.mjs douyin",
     "build:ui": "esbuild frontend/studio.jsx --bundle --minify --format=esm --jsx=automatic --target=safari16.4 --legal-comments=linked --outfile=src/ui/dist/studio.js && tailwindcss -i frontend/theme.css -o src/ui/dist/studio.css --minify && node scripts/ui-notices.mjs",
     "prestart": "npm run build:ui",
-    "pretest": "npm run build:ui"
+    "pretest": "npm run build:ui",
+    "desktop": "electron desktop/electron/main.mjs",
+    "build:desktop": "npm run build:ui && node scripts/package-desktop.mjs",
+    "predesktop": "npm run build:ui",
+    "test:desktop": "node scripts/check-desktop.mjs",
+    "pretest:desktop": "npm run build:ui"
   },
   "dependencies": {
     "@heroui/react": "3.2.9",
@@ -27,7 +32,9 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@tailwindcss/cli": "4.3.5",
+    "electron": "45.8.2",
     "esbuild": "0.28.2",
     "prettier": "3.10.3",
     "tailwindcss": "4.3.5"
