@@ -11,5 +11,6 @@ contextBridge.exposeInMainWorld('startrail', {
   resize: (bounds) => call('resize', bounds),
   hide: () => call('hide'),
   launchPlatform: (platform) => call('launchPlatform', platform),
-  openSkydive: () => call('openSkydive'),
+  confirmAccount: (platform) => call('confirmAccount', platform),
+  openSkydive: (platform, brief) => call('openSkydive', platform, brief),
 });

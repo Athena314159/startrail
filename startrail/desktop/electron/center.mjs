@@ -1,4 +1,12 @@
-import { BaseWindow, WebContentsView, ipcMain, session, safeStorage, dialog } from 'electron';
+import {
+  clipboard,
+  BaseWindow,
+  WebContentsView,
+  ipcMain,
+  session,
+  safeStorage,
+  dialog,
+} from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sites, official, loginPage, isPair, Vault, LoginGate } from './accounts.mjs';
@@ -46,7 +54,7 @@ export function createCenter(win, origin, dir, openSkydive) {
       {
         platform,
         host,
-        status: 'unknown',
+        status: 'unchecked',
         home: 'https://' + host + '/',
       },
     ]),
@@ -56,11 +64,15 @@ export function createCenter(win, origin, dir, openSkydive) {
   const describe = (r) => ({
     platform: r.platform,
     status: r.status,
+    expired: r.status === 'login' && !!r.wasConnected,
+    canConfirm: r.status === 'unknown' && panel?.r === r && !panel.manage && r.parent === win,
     httpError: r.httpError || undefined,
     saved: r.platform === instagram && vault.saved,
     automatic: r.platform === instagram && vault.automatic,
   });
   function update(r, status) {
+    if (status === 'connected' || status === 'confirmed') r.wasConnected = true;
+    if (status === 'unchecked') r.wasConnected = false;
     r.status = status;
     if (!win.isDestroyed()) win.webContents.send('account:state', describe(r));
   }
@@ -123,8 +135,8 @@ export function createCenter(win, origin, dir, openSkydive) {
     });
     wc.on('did-start-navigation', (details) => {
       if (r.view === view && details.isMainFrame && !details.isSameDocument) {
-        r.status = 'unknown';
         r.httpError = null;
+        update(r, 'checking');
       }
     });
     wc.on('did-fail-load', (_e, code, _desc, _url, main) => {
@@ -167,6 +179,8 @@ export function createCenter(win, origin, dir, openSkydive) {
     wc.loadFile(panelPath).catch(() => {
       if (panel?.view === view) hide();
     });
+    if (manage && !win.isDestroyed())
+      win.webContents.send('account:state', { ...describe(r), snapshot: true });
     if (!manage) {
       const site = remote(r);
       detach(r);
@@ -180,6 +194,7 @@ export function createCenter(win, origin, dir, openSkydive) {
         }, 45000);
       }
       if (pair || !site.webContents.getURL() || r.status === 'error') {
+        update(r, 'checking');
         site.webContents.loadURL(pair ? r.home + 'accounts/login/' : r.home).catch(() => {});
       } else check(r);
     }
@@ -239,7 +254,7 @@ export function createCenter(win, origin, dir, openSkydive) {
         !wc.isDestroyed() &&
         !wc.isLoadingMainFrame() &&
         official(name, wc.getURL()) &&
-        (r.status === 'connected' || (name !== instagram && r.status === 'unknown'))
+        ['connected', 'confirmed'].includes(r.status)
       );
     } catch {
       return false;
@@ -252,9 +267,10 @@ export function createCenter(win, origin, dir, openSkydive) {
       !r.parent ||
       r.httpError ||
       !official(r.platform, event.senderFrame.url) ||
-      !['unknown', 'login', 'challenge', 'connected'].includes(status)
+      !['unknown', 'login', 'challenge', 'connected', 'confirmed'].includes(status)
     )
       return;
+    if (status === 'confirmed' && !['unknown', 'confirmed'].includes(r.status)) return;
     update(r, status);
     if (r.platform !== instagram) return;
     try {
@@ -322,7 +338,7 @@ export function createCenter(win, origin, dir, openSkydive) {
           gate.reset();
         }
         await profile(r).clearData();
-        update(r, 'unknown');
+        update(r, 'unchecked');
         if (current === panel) present(r.platform, 'manage', current.bounds);
         return true;
       }
@@ -367,8 +383,41 @@ export function createCenter(win, origin, dir, openSkydive) {
     present: (name, mode, bounds) => !changing && present(name, mode, bounds),
     resize,
     hide,
+    confirmAccount(name) {
+      const r = rows.get(name);
+      const wc = r?.view?.webContents;
+      if (
+        !r ||
+        changing ||
+        !describe(r).canConfirm ||
+        !wc ||
+        wc.isDestroyed() ||
+        wc.isLoadingMainFrame() ||
+        r.httpError ||
+        !win.isVisible() ||
+        !official(name, wc.getURL())
+      )
+        return false;
+      wc.send('official:confirm');
+      return true;
+    },
     launchPlatform,
-    openSkydive,
+    openSkydive(name, brief) {
+      const r = rows.get(name),
+        wc = r?.view?.webContents;
+      if (
+        !r?.external ||
+        !wc ||
+        wc.isDestroyed() ||
+        wc.isLoadingMainFrame() ||
+        !official(name, wc.getURL()) ||
+        !['connected', 'confirmed'].includes(r.status)
+      )
+        return 'blocked';
+      if (typeof brief !== 'string' || !brief.trim() || brief.length > 500000) return 'blocked';
+      clipboard.writeText(brief);
+      return openSkydive();
+    },
   };
   for (const [name, call] of Object.entries(calls))
     ipcMain.handle('studio:' + name, (event, ...args) => {

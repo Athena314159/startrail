@@ -128,7 +128,7 @@ function Assistant({
               <KeyRound size={16} />
               Instagram 登录与验证
             </div>
-            <p>请先暂停 Skydive。账号密码可存入本机钥匙串，验证码只在 Instagram 官网填写。</p>
+            <p>账号密码可存入本机钥匙串，验证码只在 Instagram 官网填写。</p>
             <Button size="sm" variant="secondary" onPress={openInstagram} isDisabled={busy}>
               打开 Instagram 账号
             </Button>
@@ -377,36 +377,39 @@ function App() {
       }
     });
   });
-  async function launchPlatform(emptyReceipt) {
-    const job = db.plan.next;
-    let ready = false;
-    await task(async () => {
-      // Only a fresh status from this specific open can suspend a platform.
-      // Old directory entries, and partial receipts must not
-      // advance the queue or replace an already typed response.
-      let status;
-      const stop = window.startrail.onAccount((account) => {
-        if (account.platform === job.platform) status = account.status;
-      });
-      try {
-        ready = await window.startrail.launchPlatform(job.platform);
-      } finally {
-        stop();
+  // Watch only a sheet handed off on this device. A stale window must never block another project.
+  const [issued,setIssued]=useState(null);
+  const [receiptDraft,setReceiptDraft]=useState('');
+  const job=db?.plan?.next;
+  const sheet=job && p.id+'-'+job.ticket;
+  useEffect(()=>{setReceiptDraft('');setIssued(null)},[sheet]);
+  function blockSheet(status){
+    return sync({type:'import',batch:{
+      jobId:job.id,query:job.query,status:'blocked',unavailable:status==='error',posts:[]
+    }});
+  }
+  const platformState=accounts.directory[job?.platform]?.status;
+  const interrupted=issued===sheet && !!issued && ['login','challenge','error'].includes(platformState);
+  useEffect(()=>{
+    if(!interrupted || busy || inFlight.current || receiptDraft.trim())return;
+    setIssued(null);
+    task(()=>blockSheet(platformState));
+  },[interrupted,busy,platformState,sheet,receiptDraft]);
+  async function launchPlatform() {
+    let result='blocked';
+    await task(async()=>{
+      if(receiptDraft.trim())return;
+      const ready=await window.startrail.launchPlatform(job.platform);
+      if(ready) {
+        result=await window.startrail.openSkydive(job.platform,db.brief);
+        if(result!=='blocked'){ setIssued(sheet);return; }
       }
-      if (!ready && emptyReceipt && ['login', 'challenge', 'error'].includes(status)) {
-        await sync({
-          type: 'import',
-          batch: {
-            jobId: job.id,
-            query: job.query,
-            status: 'blocked',
-            unavailable: status === 'error',
-            posts: [],
-          },
-        });
-      }
+      const row=(await window.startrail.accounts()).find(a=>a.platform===job.platform);
+      if(receiptDraft.trim())return;
+      if(['login','challenge','error'].includes(row?.status)) await blockSheet(row.status);
+      else openAccount(job.platform,'browse');
     });
-    return ready;
+    return result;
   }
   function openAccount(platform, mode) {
     close();
@@ -867,6 +870,9 @@ function App() {
           {(name === 'plan' || name === 'memory') && (
             <Transfer
               launchPlatform={launchPlatform}
+              receiptDraft={receiptDraft}
+              setReceiptDraft={setReceiptDraft}
+              interrupted={interrupted}
               openAccount={hasAccounts ? openAccount : null}
               openInstagram={openInstagram}
               key={db.plan?.next?.ticket || name}

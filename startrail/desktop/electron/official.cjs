@@ -9,7 +9,7 @@ function challenge() {
       location.pathname,
     ) ||
     shown(
-      'input[autocomplete="one-time-code"],input[name="verificationCode"],input[name="security_code"],iframe[src*="captcha"]',
+      'input[autocomplete="one-time-code"],input[name="verificationCode"],input[name="security_code"],iframe[src*="captcha"],input[name="otp"],input[name="verification_code"],[data-e2e="captcha-verify-container"],#captcha_container',
     ).length > 0
   );
 }
@@ -42,15 +42,38 @@ const indicators = {
   YouTube: 'ytd-masthead #avatar-btn img',
   X: '[data-testid="SideNav_AccountSwitcher_Button"],[data-testid="AppTabBar_Profile_Link"]',
 };
-let last, platform;
-function report(force = false) {
+const signedOut = {
+  Instagram: 'a[href^="/accounts/login"]',
+  TikTok: '[data-e2e="top-login-button"],[data-e2e="login-modal"]',
+  Pinterest: '[data-test-id="simple-login-button"],[data-test-id="login-button"]',
+  小红书: '.login-container,.login-modal,.login-btn',
+  抖音: '[data-e2e="login-button"],[data-e2e="login-modal"]',
+  YouTube: 'ytd-masthead a[href*="accounts.google.com/ServiceLogin"]',
+  X: '[data-testid="loginButton"],[data-testid="login"]',
+};
+let last, platform, manualAt;
+function report(force = false, confirm = false) {
   if (!platform) return;
   let status = 'unknown';
   if (challenge()) status = 'challenge';
-  else if (shown('input[type=password]').length || /\/login(\/|$)/.test(location.pathname))
+  else if (
+    shown('input[type=password],input[autocomplete="current-password"]').length ||
+    /^accounts\./.test(location.hostname) ||
+    /\/(login|signin|sign-in|passport)(\/|$)/i.test(location.pathname) ||
+    shown(signedOut[platform]).length
+  )
     status = 'login';
-  else if (!location.hostname.startsWith('accounts.') && shown(indicators[platform]).length)
-    status = 'connected';
+  else if (shown(indicators[platform]).length) status = 'connected';
+  if (status !== 'unknown' || manualAt !== location.href) manualAt = null;
+  if (
+    confirm &&
+    status === 'unknown' &&
+    document.readyState === 'complete' &&
+    document.body?.childElementCount &&
+    !document.hidden
+  )
+    manualAt = location.href;
+  if (manualAt) status = 'confirmed';
   const ready = platform === 'Instagram' && !!instagramForm();
   const signature = status + ready;
   if (force || signature !== last) {
@@ -62,6 +85,7 @@ ipcRenderer.on('official:check', (_, name) => {
   platform = name;
   report(true);
 });
+ipcRenderer.on('official:confirm', () => report(true, true));
 ipcRenderer.on('official:login', (_, pair) => {
   const fields = instagramForm();
   if (!fields || fields.some((e) => e.value)) return;

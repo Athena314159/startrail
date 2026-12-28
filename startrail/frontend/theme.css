@@ -940,3 +940,5 @@ pre,
   }
 }
 .crumb .syncStatus{font-size:12px;white-space:nowrap;color:var(--muted);cursor:pointer}.crumb .syncStatus:hover{color:var(--accent)}
+
+.accountHint[hidden] { display: none; }

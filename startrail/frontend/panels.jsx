@@ -84,6 +84,26 @@ function Copy({ text, handoff, launchPlatform, disabled = false }) {
   const [status, setStatus] = useState('');
   const [launching, setLaunching] = useState(false);
   async function copy() {
+    if (handoff && desktop) {
+      setLaunching(true);
+      setStatus('正在检查 ' + handoff);
+      try {
+        const outcome = await launchPlatform();
+        setStatus(
+          outcome === 'blocked'
+            ? '未发送，请核对账号'
+            : outcome
+              ? '已复制，粘贴后发送'
+              : '已复制，请手动打开 Skydive',
+        );
+      } catch {
+        setStatus('未完成，请重新检查');
+      } finally {
+        setLaunching(false);
+        setTimeout(() => setStatus(''), 3500);
+      }
+      return;
+    }
     const el = document.createElement('textarea');
     el.value = text;
     el.style.cssText = 'position:fixed;left:0;top:0;opacity:0';
@@ -96,18 +116,10 @@ function Copy({ text, handoff, launchPlatform, disabled = false }) {
         return;
       }
       setStatus('已复制');
-      if (handoff && (desktop || skydive)) {
+      if (handoff && skydive) {
         try {
           setLaunching(true);
-          if (desktop) {
-            setStatus('正在打开 ' + handoff);
-            const ready = await launchPlatform();
-            if (!ready) {
-              setStatus('已复制，请检查平台窗口');
-              return;
-            }
-          }
-          const active = desktop ? await desktop.openSkydive() : await skydive.postMessage(null);
+          const active = await skydive.postMessage(null);
           setStatus(active ? '已复制，粘贴后发送' : '请手动打开 Skydive');
         } catch {
           setStatus('请手动打开 Skydive');
@@ -306,6 +318,9 @@ export function Delivery({ result, approve, busy }) {
 export function Transfer({
   openAccount,
   launchPlatform,
+  receiptDraft: value,
+  setReceiptDraft: setValue,
+  interrupted,
   openInstagram,
   memory,
   brief,
@@ -316,7 +331,6 @@ export function Transfer({
   plan,
   pasteResult,
 }) {
-  const [value, setValue] = useState('');
   return memory ? (
     <>
       <p>以 JSON 交换包含样本名称与市场的项目偏好，不包含图片和对话。</p>
@@ -360,8 +374,8 @@ export function Transfer({
         <Copy
           text={brief}
           handoff={plan.next.platform}
-          launchPlatform={() => launchPlatform(!value.trim())}
-          disabled={busy}
+          launchPlatform={launchPlatform}
+          disabled={busy || !!value.trim()}
         />
         <FilePicker
           id="upload"
@@ -376,8 +390,8 @@ export function Transfer({
       </div>
       {openAccount && (
         <small>
-          请使用星迹打开的平台窗口。需登录时请先停止
-          Skydive，再到账号管理完成验证。下方仅填写检索结果。
+          星迹只负责检索单排队。请在平台专用窗口调研，下方仅填写检索结果。
+          {value.trim() && '已有回执，请先核对或清空后再发送。'}
         </small>
       )}
       {plan.next.platform === 'Instagram' && openInstagram && (
@@ -408,6 +422,11 @@ export function Transfer({
         </small>
       )}
       <textarea id="brief" readOnly value={brief} rows={6} aria-label="检索单" />
+      {interrupted && (
+        <small role="alert">
+          平台操作中断。已保留回执，请先核对。若 Skydive 仍在操作，请在其中点 Stop。
+        </small>
+      )}
       <label htmlFor="batch-result">本轮结果</label>
       <textarea
         id="batch-result"

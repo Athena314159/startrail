@@ -27,10 +27,13 @@ export function useAccounts(p, busy, resume) {
       const { platform, status } = account;
       if (!channels.includes(platform)) return;
       setDirectory((rows) => ({ ...rows, [platform]: account }));
+      if (account.snapshot) return;
       const project = current.current;
       setVerified((queue) => {
         const rest = queue.filter((q) => q.platform !== platform);
-        return status === 'connected' && project && waitingFor(project, platform)
+        return ['connected', 'confirmed'].includes(status) &&
+          project &&
+          waitingFor(project, platform)
           ? [...rest, { platform, project: project.id }]
           : rest;
       });
@@ -62,7 +65,10 @@ const labels = {
   login: '待登录',
   challenge: '待验证',
   error: '连接失败',
-  unknown: '未检查',
+  unchecked: '未检查',
+  checking: '正在检查',
+  confirmed: '已手动确认',
+  unknown: '状态待确认',
 };
 
 // The desktop process owns both the sign-in form and the platform page. Never
@@ -136,6 +142,10 @@ function AccountView({ platform, mode }) {
 export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
   const { directory, view, open, close } = accounts;
   const { platform, mode } = view;
+  const account = directory[platform];
+  const [notice, setNotice] = useState('');
+  useEffect(() => setNotice(''), [platform, account?.status]);
+  const state = account?.status;
   const pending = pendingAccounts(db.p);
   const next = db.plan?.next;
   return (
@@ -159,7 +169,9 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
           <small role="status">
             {directory[platform]?.httpError
               ? '访问失败 · HTTP ' + directory[platform].httpError
-              : labels[directory[platform]?.status] || '未检查'}
+              : account?.expired
+                ? '登录已失效'
+                : labels[state] || '未检查'}
           </small>
         )}
         <Button isIconOnly variant="ghost" aria-label="关闭账号管理" onPress={close}>
@@ -168,19 +180,25 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
       </header>
       {!platform ? (
         <div className="accountList">
-          <p>登录状态仅保留在这台设备上。请先停止 Skydive，再登录或验证。</p>
+          <p>登录会话仅保存在本机。选择平台检查账号状态。</p>
           {directory.failed && <small role="alert">无法读取账号状态，请打开对应平台核对。</small>}
           {channels.map((name) => {
             const account = directory[name];
             const verify = pending.includes(name) || account?.status === 'challenge';
-            const manage = account?.saved || account?.status === 'connected';
+            const manage = account?.saved || ['confirmed', 'connected'].includes(account?.status);
             const failed = db.p?.unavailable?.includes(name) || account?.status === 'error';
             const action = failed ? '重试' : verify ? '验证' : manage ? '管理' : '连接';
             return (
               <div className="accountRow" key={name}>
                 <strong>{name}</strong>
                 <small className={verify ? 'accent' : ''}>
-                  {failed ? '访问失败' : verify ? '待验证' : labels[account?.status] || '未检查'}
+                  {failed
+                    ? '访问失败'
+                    : account?.expired
+                      ? '登录已失效'
+                      : verify
+                        ? '待验证'
+                        : labels[account?.status] || '未检查'}
                 </small>
                 <Button
                   size="sm"
@@ -196,7 +214,14 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
         </div>
       ) : (
         <>
-          <div className="accountHint">
+          <div
+            className="accountHint"
+            hidden={
+              !pending.includes(platform) &&
+              !account?.canConfirm &&
+              !['login', 'challenge', 'error'].includes(state)
+            }
+          >
             {pending.includes(platform) && (
               <div className="row">
                 <strong>
@@ -207,12 +232,33 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
                 </small>
               </div>
             )}
-            <small>请先停止 Skydive。验证码仅在平台官网填写。</small>
+            {['login', 'challenge'].includes(state) && (
+              <small role="status">
+                {state === 'challenge' ? '请在官网完成验证。' : '请在官网登录。'}若 Skydive
+                正在操作桌面，请先在其中点 Stop。
+              </small>
+            )}
+            {state === 'error' && <small>官网加载失败，请检查网络后重新加载。</small>}
+            {account?.canConfirm && (
+              <div className="row wrap">
+                <small>{notice || '请先核对官网的账号头像'}</small>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={async () => {
+                    const sent = await bridge.confirmAccount(platform).catch(() => false);
+                    setNotice(sent ? '正在核对当前页面…' : '请等官网加载完成后重试');
+                  }}
+                >
+                  我已登录
+                </Button>
+              </div>
+            )}
           </div>
           {!suspended && <AccountView {...view} />}
           {pending.includes(platform) && (
             <div className="accountFooter">
-              <small>验证后自动恢复。若未识别，请在研究助手输入「重试 {platform}」。</small>
+              <small>确认后恢复排队，保留原检索位置。</small>
               {next && (
                 <Button size="sm" variant="secondary" onPress={showPlan}>
                   查看 {next.platform} 检索单

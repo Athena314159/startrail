@@ -15,7 +15,7 @@ if (!process.versions.electron) {
     const child = spawnSync(executable, [fileURLToPath(import.meta.url)], {
       env: { ...process.env, STARTRAIL_TEST_HOME: dir },
       stdio: 'inherit',
-      timeout: 45000,
+      timeout: 80000,
     });
     process.exitCode = child.status ?? 1;
   } finally {
@@ -77,6 +77,10 @@ if (!process.versions.electron) {
       await wait(() => page('document.querySelectorAll(".accountRow").length===7'));
       await delay(700);
       await capture('list', root.webContents);
+      assert.equal(
+        await page('document.querySelector(".accountList").textContent.includes("Skydive")'),
+        false,
+      );
       await page('document.querySelector(\'[aria-label="连接 Instagram"]\').click()');
       const panel = await wait(() => find(/panel\.html$/));
       await wait(() => run(panel, 'document.querySelector("main")?.hidden===false'));
@@ -91,6 +95,9 @@ if (!process.versions.electron) {
       const site = await wait(() => find(/^https:\/\/www.instagram.com/));
       await wait(() => page('window.startrail.accounts().then(a=>a[0].status==="challenge")'));
       assert.equal(await run(site, 'typeof window.startrail'), 'undefined');
+      assert.equal(await page('window.startrail.confirmAccount("Instagram")'), false);
+      assert.equal(await page('window.startrail.openSkydive("Instagram","blocked")'), 'blocked');
+      await wait(() => page('document.querySelector(".accountHint")?.innerText.includes("Stop")'));
       assert.equal(await page('window.startrail.accounts().then(a=>a[0].saved)'), false);
       await run(
         site,
@@ -123,6 +130,76 @@ if (!process.versions.electron) {
       assert.equal(failure.status, 'error');
       assert.equal(failure.httpError, 400);
       console.log('PASS HTTP 400 is not a login prompt');
+      const tiktok = session.fromPartition('persist:channel-www.tiktok.com');
+      tiktok.protocol.handle(
+        'https',
+        () => new Response('<main>profile</main>', { headers: { 'Content-Type': 'text/html' } }),
+      );
+      await page(`document.querySelector('[aria-label="返回账号列表"]').click()`);
+      await wait(() => page(`!!document.querySelector('[aria-label="连接 TikTok"]')`));
+      await page(`document.querySelector('[aria-label="连接 TikTok"]').click()`);
+      const tk = await wait(() => find(/^https:\/\/www.tiktok.com/));
+      const tkState = () =>
+        page('window.startrail.accounts().then(a=>a.find(r=>r.platform==="TikTok"))');
+      await wait(async () => (await tkState()).canConfirm);
+      await wait(() => page('!!document.querySelector(".accountHint button")'));
+      assert.equal(
+        await page('document.querySelector(".accountHint").innerText.includes("Stop")'),
+        false,
+      );
+      await page('document.querySelector(".accountHint button").click()');
+      await wait(async () => (await tkState()).status === 'confirmed');
+      await run(tk, `document.body.innerHTML='<input autocomplete="one-time-code">'`);
+      await wait(async () => (await tkState()).status === 'challenge');
+      assert.equal(await page('window.startrail.confirmAccount("TikTok")'), false);
+      await run(tk, `document.body.innerHTML='<button data-e2e="top-login-button">Login</button>'`);
+      await wait(async () => (await tkState()).status === 'login');
+      assert.ok((await tkState()).expired);
+      await run(tk, `document.body.innerHTML='<button data-e2e="profile-icon">Profile</button>'`);
+      await wait(async () => (await tkState()).status === 'connected');
+      console.log('PASS TikTok manual confirmation, challenge, expired login, reconnection');
+      // Intercept only the outbound application launch. No real task or clipboard writes.
+      const { ipcMain } = await import('electron');
+      let launches = 0;
+      ipcMain.removeHandler('studio:openSkydive');
+      ipcMain.handle('studio:openSkydive', (_event, name) => {
+        if (name !== 'TikTok') return 'blocked';
+        launches++;
+        return true;
+      });
+      const snapshot = () => page("fetch('/api/studio').then(r=>r.json())");
+      const start = await page(
+        `fetch('/api/studio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({type:'new',rev:0,options:{direction:'美妆',quantity:'1',market:'日本',platforms:['TikTok','YouTube']}})}).then(r=>r.json())`,
+      );
+      assert.equal(start.plan.next.platform, 'TikTok');
+      root.webContents.reload();
+      await delay(500);
+      await wait(() => page('!!document.querySelector("button.plan")'));
+      await page('document.querySelector("button.plan").click()');
+      await wait(() => page('!!document.querySelector("#batch-result")'));
+      await page(
+        `[...document.querySelectorAll('button')].find(b=>b.innerText.includes('复制并打开 Skydive')).click()`,
+      );
+      await wait(() => launches === 1);
+      const draft = (value) =>
+        page(
+          `(()=>{const el=document.querySelector('#batch-result');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event("input",{bubbles:true}));})()`,
+        );
+      await draft('partial');
+      await run(tk, `document.body.innerHTML='<input autocomplete="one-time-code">' `);
+      await wait(async () => (await tkState()).status === 'challenge');
+      await wait(() => page('document.body.innerText.includes("已保留回执")'));
+      assert.equal((await snapshot()).plan.next.ticket, start.plan.next.ticket);
+      await draft('');
+      await wait(async () => (await snapshot()).plan.next?.platform === 'YouTube');
+      assert.deepEqual((await snapshot()).p.authPending, ['TikTok']);
+      await run(tk, `document.body.innerHTML='<button data-e2e="profile-icon">Profile</button>'`);
+      await wait(async () => !(await snapshot()).p.authPending.length);
+      assert.equal((await snapshot()).plan.next.platform, 'YouTube');
+      assert.equal(launches, 1);
+      console.log(
+        'PASS late challenge preserves draft, switches platform, requeues without relaunch',
+      );
       const image = nativeImage
         .createFromBitmap(Buffer.alloc(16 * 16 * 4, 255), { width: 16, height: 16 })
         .toPNG()
