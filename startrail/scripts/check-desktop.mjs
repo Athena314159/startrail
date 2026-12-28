@@ -211,6 +211,54 @@ if (!process.versions.electron) {
       console.log(
         'PASS late challenge preserves draft, switches platform, requeues without relaunch',
       );
+      // Exercise real IPC, persistence and renderer with synthetic delivery only.
+      const {clipboard,shell}=await import('electron');
+      const write=clipboard.writeText,open=shell.openPath;
+      let copies=0;
+      clipboard.writeText=()=>{copies++;};
+      shell.openPath=async()=>'fixture: not launched';
+      try {
+        const rev=(await snapshot()).rev;
+        const mobile=await page(`fetch('/api/studio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({type:'new',rev:${rev},options:{direction:'通勤底妆',quantity:'1',scope:'国内',route:'mobile',platforms:['小红书']}})}).then(r=>r.json())`);
+        const showPlan=async()=>{
+          root.webContents.reload();
+          await delay(500);
+          await wait(()=>page('!!document.querySelector("button.plan")'));
+          await page('document.querySelector("button.plan").click()');
+          await wait(()=>page('!!document.querySelector("#batch-result")'));
+        };
+        const issue=async ticket=>page(`fetch('/api/studio').then(r=>r.json()).then(db=>window.startrail.handoffMobile('小红书',db.brief,true,'${ticket}'))`);
+        const current=()=>page('window.startrail.executionStatus()');
+        const ticket=mobile.plan.next.ticket;
+        assert.equal(await issue('invalid'),'blocked');
+        assert.equal(await issue(ticket),false);
+        assert.equal(await issue(ticket),'occupied');
+        assert.equal(copies,1);
+        const first=await current();
+        await showPlan();
+        await wait(()=>page('!!document.querySelector(".handoffState")'));
+        assert.equal((await current()).attempt,first.attempt);
+        await page('document.querySelector(".handoffState summary").click()');
+        await page('document.querySelector(".handoffState input").click()');
+        await wait(()=>page('!document.querySelector(".handoffState button").disabled'));
+        await page('document.querySelector(".handoffState button").click()');
+        await wait(async()=>!(await current()));
+        const next=(await snapshot()).plan.next;
+        assert.notEqual(next.ticket,ticket);
+        assert.equal(next.query,mobile.plan.next.query);
+        assert.equal(await issue(next.ticket),false);
+        await showPlan();
+        await draft('星迹-'+next.ticket+' 待核 示例笔记｜示例作者｜待核');
+        await page(`[...document.querySelectorAll('button')].find(b=>b.innerText.includes('核对并导入本轮结果')).click()`);
+        await wait(async()=>!(await current()));
+        assert.equal((await snapshot()).p.clues.length,1);
+        assert.equal((await snapshot()).p.trends.length,0);
+        assert.equal(copies,2);
+        console.log('PASS mobile lock, reload, explicit cancellation, ticket rotation and receipt release');
+      } finally {
+        clipboard.writeText=write;
+        shell.openPath=open;
+      }
       const image = nativeImage
         .createFromBitmap(Buffer.alloc(16 * 16 * 4, 255), { width: 16, height: 16 })
         .toPNG()

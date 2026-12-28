@@ -276,7 +276,7 @@ export function PendingAccounts({ db, open }) {
   if(db.p?.options?.route==='mobile'){
     const names=channels.filter(name=>waitingFor(db.p,name));
     if(!names.length)return null;
-    return <section className="pendingAccounts"><strong>手机端待恢复 · {names.join('、')}</strong><p>请在镜像中完成验证，再输入「重试 {names[0]}」。原检索位置已保留。</p></section>
+    return <section className="pendingAccounts"><strong>手机端待恢复</strong>{names.map(name=><p key={name}>{name} · {db.p.mobileFailures?.[name] || '检索中断'}。已保留进度，恢复后输入「重试 {name}」。</p>)}</section>
   }
   const pending = pendingAccounts(db.p);
   if (!pending.length) return null;

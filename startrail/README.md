@@ -1,5 +1,7 @@
 # 星迹研究台
 
+[Skydive 执行可靠性方案与验收标准](docs/skydive-reliability.md)
+
 首页使用 [HeroUI](https://github.com/heroui-inc/heroui) 3.2.9、React 19 和 Tailwind CSS 4。桌面端从本机加载编译好的界面，首次从源码运行请先执行 `npm ci`。运行 `npm start`、`npm test` 或桌面构建脚本时会自动编译界面，也可以执行 `npm run build:ui` 单独构建。源文件位于 `frontend/`，生成的脚本、样式与第三方许可说明位于 `src/ui/dist/`。
 
 HeroUI 版与上一版星迹研究台使用同一个 `~/Library/Application Support/StartrailWorkbench` 目录。请避免同时在两个版本里修改项目。工作台使用本地规则，订阅检索通过检索单手动交接，飞书交付需要明确确认。

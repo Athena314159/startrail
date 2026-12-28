@@ -1,3 +1,4 @@
+import { createExecution } from './execution.mjs';
 import {
   clipboard,
   BaseWindow,
@@ -390,16 +391,32 @@ export function createCenter(win, origin, dir, openSkydive) {
       changing = false;
     }
   });
+  const execution = createExecution(dir);
+  win.once('closed', () => execution.close());
+  async function handoff(name, brief, ticket, route) {
+    if (!/^[a-f0-9]{10}$/.test(ticket) || !brief.includes('星迹-' + ticket + ' 受阻')) return 'blocked';
+    if (!execution.claim(ticket, name, route)) return 'occupied';
+    const held = execution.status();
+    try {
+      clipboard.writeText(brief);
+    } catch (error) {
+      execution.release(ticket, held.attempt);
+      throw error;
+    }
+    // From this point a copy can have been sent even if the launcher fails.
+    try { return await openSkydive(); } catch { return false; }
+  }
   const calls = {
+    executionStatus: () => execution.status(),
+    releaseExecution: (ticket, attempt) => execution.release(ticket, attempt),
     async openMirror(){
       if(process.platform!=='darwin')return 'manual';
       const {shell}=await import('electron');
       return (await shell.openPath('/System/Applications/iPhone Mirroring.app'))?'manual':'opened';
     },
-    handoffMobile(name,brief,confirmed){
+    handoffMobile(name,brief,confirmed,ticket){
       if(confirmed!==true||!rows.has(name)||typeof brief!=='string'||!brief.includes('限当前手机镜像中的'+name+' App')||brief.length>500000)return 'blocked';
-      clipboard.writeText(brief);
-      return openSkydive();
+      return handoff(name, brief, ticket, 'mobile');
     },
     accounts: () => [...rows.values()].map(describe),
     present: (name, mode, bounds) => !changing && present(name, mode, bounds),
@@ -424,7 +441,7 @@ export function createCenter(win, origin, dir, openSkydive) {
       return true;
     },
     launchPlatform,
-    openSkydive(name, brief) {
+    openSkydive(name, brief, ticket) {
       const r = rows.get(name),
         wc = r?.view?.webContents;
       if (
@@ -437,8 +454,7 @@ export function createCenter(win, origin, dir, openSkydive) {
       )
         return 'blocked';
       if (typeof brief !== 'string' || !brief.trim() || brief.length > 500000) return 'blocked';
-      clipboard.writeText(brief);
-      return openSkydive();
+      return handoff(name, brief, ticket, 'web');
     },
   };
   for (const [name, call] of Object.entries(calls))

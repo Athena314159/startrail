@@ -75,6 +75,8 @@ function queue(p, gaps = evidenceGaps(p)) {
       next.route='mobile';
       next.id+='/mobile';
     }
+    // Rotate JSON receipts along with short tickets, even if no page was completed.
+    if(p.handoffSeq) next.id+='/h'+p.handoffSeq;
     if (p.attempt) next.id += '/r' + p.attempt;
     const context = [next.id, next.query, next.cursor, p.goal, p.markets, p.handoffSeq || 0];
     next.ticket = createHash('sha256').update(JSON.stringify(context)).digest('hex').slice(0,10);
@@ -130,9 +132,9 @@ export function brief(p, plan) {
     ...(job.route==='mobile'?[
       '限当前手机镜像中的'+platform+' App，只读公开原帖。禁止改用网页、切换账号、互动、发送分享、查看私人页面、操作登录或处理验证码。',
       '先确认画面与目标 App。镜像暂停时只在同一镜像窗口尝试一次继续或重试，核实是否已有进度。登录或授权立即停止。中文输入后读回搜索框，若粘贴无效，清除本轮残留后逐键输入拼音，使用联想词右侧箭头填入，删除多余后缀。只有搜索框完整匹配目标词才提交。已在相同搜索结果页时不要再次提交。禁止猜测或重复点击。',
-      '若滚动无效，核对当前可见原帖，不把原地停留当成翻页。手机提示已复制不等于电脑已收到。没有对应的有效链接时只回填「星迹-'+job.ticket+' 待核 公开标题｜公开作者｜可见日期」，日期无法确认时写待核，不得粘贴无关剪贴板内容。',
+      '若滚动无效，核对当前可见原帖，不把原地停留当成翻页。手机提示已复制不等于电脑已收到。没有对应的有效链接时只回填「星迹-'+job.ticket+' 待核 公开标题｜公开作者｜可见日期」，标题、作者请对照原帖逐字核对，无法确认的字段写待核，不得粘贴无关剪贴板内容。',
       '只搜索本轮关键词，核对输入后搜索，向下滚动并打开一条公开原帖。可用复制链接获取原帖地址。只接受真实来源，不能核实图集时仅回传线索。',
-      '重试后仍断连、黑屏或输入不匹配时停止，写明失败步骤和最后确认的页面，回传「星迹-'+job.ticket+' 受阻 失败步骤和最后确认的页面」。'
+      '重试仍失败时停止并选择实际原因（镜像断连、黑屏、输入失败、翻页失败），回传「星迹-'+job.ticket+' 受阻 原因」。'
     ]:accountCenter()?[
       '只在星迹的「'+platform+'」专用窗口内只读查看公开原帖，复用本机登录状态，不得切换浏览器或账号。',
       '需要登录或验证时，回传下方受阻回执，立即停止并交给用户。禁止接触账号设置、密码、验证码、恢复代码或登录状态数据，不得操作登录、填充、验证或授权。'
@@ -154,6 +156,7 @@ export function prepareBatch(p, b) {
   if (p.demo || p.paused) reject('当前项目不能导入');
   if (b?.status != null && !['ok','quota','blocked','lead'].includes(b.status)) reject('未知检索状态，请使用 ok、lead、blocked 或 quota。');
   if (selectedCount(p) >= p.goal && b?.status !== 'quota') reject('已达标，暂停新增检索。');
+  if (p.options?.route==='mobile' && (!b?.jobId || !b.query)) reject('手机回执需要本轮检索单编号和检索词。');
   if (b?.jobId != null) {
     const job = queue(p).next;
     if (!job || b.jobId !== job.id) reject('检索单已更新，不能重复导入旧轮次。');

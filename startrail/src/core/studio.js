@@ -1,3 +1,4 @@
+import { mobileFailure } from './studio-scheduler.js';
 import {accountCenter, restorePlatform, suspendPlatform, waitingFor} from './studio-scheduler.js';
 import {looksLikeLogin,authWarning,instagramBlocked} from './studio-auth.js';
 import {videoID} from './studio-youtube.js';
@@ -145,6 +146,12 @@ function ingest(p,b,db){
     if(!job.id || b.query!==job.query || !Array.isArray(b.posts) || b.posts.length)fail('受阻回执须匹配本轮检索单，且 posts 为空。');
     if(accountCenter()){
       suspendPlatform(p,job);
+      if(job.route==='mobile'){
+        const cause=mobileFailure(b.cause??b.reason);
+        (p.mobileFailures??={})[job.platform]=cause;
+        const next=activeSheet(p);
+        return say(p,job.platform+' · '+cause+'。已保存原查询和进度。'+(next?'可继续调研 '+next.platform+'。':'恢复后输入「重试 '+job.platform+'」。'));
+      }
       if(b.unavailable===true)(p.unavailable??=[]).push(job.platform);
       const next=activeSheet(p);
       say(p,job.platform+(b.unavailable===true?' 官网暂时无法访问，':' 等待登录或验证，')+'已保留原检索位置。'+(next
@@ -228,7 +235,7 @@ function splitTrend(p,s){
 }
 function act(p,a,db){
   const s=String(a.text||'').trim();
-  if(!['chat','remove','import'].includes(a.type)) fail('不支持的工作台操作');
+  if(!['chat','remove','import','handoff.cancel'].includes(a.type)) fail('不支持的工作台操作');
   if(a.type==='chat' && looksLikeLogin(s)){
     if(accountCenter())fail('请在对应平台的官方页面填写登录信息或验证码。研究对话不接收这些内容。');
     if(instagramBlocked(p)||researchPlan(p,db).next?.platform==='Instagram')fail(authWarning);
@@ -251,6 +258,12 @@ function act(p,a,db){
       return say(p,'已加入本版评审备注。');
     }
     return say(p,'当前为本地草稿。可输入「制作 2 款」「备注 …」或「重新筛选」。未连接飞书，不会自动发布。');
+  }
+  if(a.type==='handoff.cancel'){
+    const job=activeSheet(p);
+    if(!job || job.ticket!==a.ticket) fail('检索单已更新，请刷新后核对。');
+    p.attempt=(p.attempt||0)+1;
+    return say(p,'已撤销原检索单，保留原进度。未自动重发。');
   }
   if(a.type==='import') return ingest(p,a.batch,db);
   const target=s.match(/^(?:将|把)?(?:目标|调研数量|趋势数量|数量)(?:改为|改成|调整为|设为)\s*(\d+)\s*(?:个|款|组|种|条)?[。！!]?$/);
@@ -328,6 +341,7 @@ function act(p,a,db){
     if(name){
       if(!waitingFor(p,name))return say(p,name+' 当前没有待恢复的登录断点。');
       restorePlatform(p,name,activeSheet(p));
+      if(p.options?.route==='mobile')return say(p,name+' 已重新排队，沿用原检索位置。');
       return say(p,name+' 已重新排队，沿用原检索位置。请在平台窗口核对登录状态。');
     }
   }
@@ -362,7 +376,7 @@ function act(p,a,db){
     delete p.pauseReason;
     delete p.blocked;
     syncAuthPause(p);
-    return say(p,p.paused?'仍有平台等待登录，请在账号管理中完成验证。':'已恢复。原有证据与查询记录保留。');
+    return say(p,p.paused?(p.options?.route==='mobile'?'手机检索仍有断点，恢复后输入「重试 平台名」。':'仍有平台等待登录，请在账号管理中完成验证。'):'已恢复。原有证据与查询记录保留。');
   }
   if(/^(确认这批|这批可以|确认样本|确认)(?:[，, ]*选\s*\d+\s*款(?:给美术做)?)?[。！!]?$/.test(s)){
     if(selected(p).length!==p.goal) return say(p,'请先将入选数调整到 '+p.goal+' 个。');
@@ -397,6 +411,16 @@ export function studio(dir,a={},proposal=null){
 // The caller owns a private snapshot. Commit only after validation and planning succeed.
 export function applyStudio(db,a={},proposal=null){
   let p=db.projects.find(t=>t.id===a.project);
+  // A different project may be open when a stopped local handoff is cleared.
+  // Invalidate its original receipt without switching the visible project.
+  if(a.type==='handoff.cancel' && a.other===true){
+    if(a.rev!==db.rev) throw Object.assign(new Error('项目已更新，请刷新后重试'),{status:409});
+    if(!/^[a-f0-9]{10}$/.test(a.ticket))fail('检索单编号无效');
+    const owners=db.projects.filter(q=>!q.demo && !q.locked && activeSheet(q)?.ticket===a.ticket);
+    if(owners.length>1)fail('检索单存在冲突，请核对原项目。');
+    if(owners.length)applyStudio(db,{...a,project:owners[0].id,other:false});
+    return applyStudio(db,{project:a.project});
+  }
   if(a.type==='memory.export') return {memory:exportMemory(db)};
   let imported;
   const resume=a.type==='account.resume';

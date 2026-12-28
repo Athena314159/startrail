@@ -90,7 +90,7 @@ function Copy({ text, handoff, launchPlatform, disabled = false }) {
       try {
         const outcome = await launchPlatform();
         setStatus(
-          outcome === 'blocked'
+          outcome === 'occupied' ? '已有检索单等待核对' : outcome === 'blocked'
             ? '未发送，请核对账号'
             : outcome
               ? '已复制，粘贴后发送'
@@ -318,6 +318,7 @@ export function Delivery({ result, approve, busy }) {
 export function Transfer({
   openAccount,
   launchPlatform,
+  cancelHandoff,
   receiptDraft: value,
   setReceiptDraft: setValue,
   interrupted,
@@ -334,16 +335,24 @@ export function Transfer({
   const mobile=!memory&&plan?.next?.route==='mobile';
   const [verified,confirm]=useState(false);
   const [hint,note]=useState('请打开手机镜像，进入目标 App 的公开搜索页。');
-  const [waiting,wait]=useState(false);
+  const monitor=!memory && window.startrail?.executionStatus;
+  const [held,setHeld]=useState(null);
+  const [unavailable,setUnavailable]=useState(false);
+  const [stopped,setStopped]=useState(null);
+  const [revision,refresh]=useState(0);
   useEffect(()=>{
-    if(!waiting)return;
-    if(value.trim()){wait(false);note('已收到输入，核对后再导入。');return;}
-    const timer=setTimeout(()=>{
-      wait(false);
-      note('两分钟内未收到回执。检索单仍保留，未自动重发。请勿同时启动第二轮。');
-    },120000);
-    return ()=>clearTimeout(timer);
-  },[waiting,value]);
+    if(!monitor)return;
+    let closed=false,timer;
+    async function read(){
+      try{
+        const current=await monitor();
+        if(!closed){setHeld(current);setUnavailable(current===false);}
+      }catch{if(!closed)setUnavailable(true);}
+      if(!closed)timer=setTimeout(read,3000);
+    }
+    read();
+    return ()=>{closed=true;clearTimeout(timer);};
+  },[monitor,revision]);
   return memory ? (
     <>
       <p>以 JSON 交换包含样本名称与市场的项目偏好，不包含图片和对话。</p>
@@ -361,6 +370,20 @@ export function Transfer({
     </>
   ) : (
     <>
+      {unavailable && <p role="alert">无法核对本机交接状态，已暂停新交接。</p>}
+      {held && <section className="handoffState">
+        <p role="status">{held.platform} · {held.route==='mobile'?'手机 App':'电脑网页'} · {held.ticket===plan.next.ticket?'本轮':'另一轮'} {held.ticket}</p>
+        <small>{held.overdue?'已等待超过两分钟，未自动重发。':'已有检索单待核对。'}星迹无法确认 Skydive 是否仍在执行。{held.ticket===plan.next.ticket?'导入有效回执后自动解除占用。':'请先核对原任务。'}</small>
+        <details>
+          <summary>检索单未发送或任务已停止</summary>
+          <label className="row"><input type="checkbox" checked={stopped===held.attempt}
+            onChange={e=>setStopped(e.target.checked?held.attempt:null)}/>已确认该任务未发送或已在 Skydive 停止</label>
+          <Button size="sm" variant="secondary" isDisabled={busy || unavailable || !!value.trim() || stopped!==held.attempt}
+            onPress={async()=>{await cancelHandoff(held);setStopped(null);refresh(v=>v+1);}}>
+            解除占用，不重发
+          </Button>
+        </details>
+      </section>}
       {mobile && <>
         <h3>手机 App · {plan.next.platform}</h3>
         <div className="row wrap"><Button size="sm" variant="secondary" onPress={async()=>{
@@ -400,10 +423,14 @@ export function Transfer({
           launchPlatform={async()=>{
             if(mobile&&!verified)return 'blocked';
             const result=await launchPlatform();
-            if(mobile){confirm(false);wait(result!=='blocked');note(result==='blocked'?'请核对镜像后重试。':'已复制检索单，请粘贴到 Skydive 并发送。等待回执。')}
+            refresh(v=>v+1);
+            if(mobile){
+              confirm(false);
+              note(result==='blocked'?'请核对镜像后重试。':result==='occupied'?'本机已有交接。':'已复制检索单，尚未确认发送。');
+            }
             return result;
           }}
-          disabled={busy || !!value.trim() || (mobile && (waiting || !verified || !window.startrail?.handoffMobile))}
+          disabled={busy || unavailable || !!held || !!value.trim() || (mobile && (!verified || !window.startrail?.handoffMobile))}
         />
         <FilePicker
           id="upload"

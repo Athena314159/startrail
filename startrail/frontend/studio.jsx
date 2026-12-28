@@ -1,3 +1,4 @@
+import { mobileFailure } from '../src/core/studio-scheduler.js';
 import { instagramBlocked, looksLikeLogin, authWarning } from '../src/core/studio-auth.js';
 import { policy, primary } from '../src/core/research-types.js';
 import { createRoot } from 'react-dom/client';
@@ -202,7 +203,7 @@ function Assistant({
                 {c.meta?.cover && <img loading="lazy" src={c.meta.cover} alt="YouTube 视频封面" />}
                 {c.url?<a target="_blank" rel="noopener noreferrer" href={c.url}>
                   {c.market} · {c.platform}{c.short?' · 分享短链待核实':''} ↗ {c.meta?.title}
-                </a>:<small>{c.market} · {c.platform} · 手机笔记待补链接</small>}
+                </a>:<small>{c.market} · {c.platform} · 手机笔记 · 标题、作者及链接待核验</small>}
                 {c.meta ? (
                   <small>{c.meta.author} · 已核标题和频道，画面待核</small>
                 ) : (
@@ -386,7 +387,7 @@ function App() {
   function blockSheet(status){
     return sync({type:'import',batch:{
       jobId:job.id,query:job.query,status:'blocked',unavailable:status==='error',posts:[]
-    }});
+    }},undefined,true);
   }
   const platformState=accounts.directory[job?.platform]?.status;
   const interrupted=job?.route!=='mobile' && issued===sheet && !!issued && ['login','challenge','error'].includes(platformState);
@@ -399,13 +400,15 @@ function App() {
     let result='blocked';
     await task(async()=>{
       if(receiptDraft.trim())return;
+      if(await window.startrail.executionStatus?.()){result='occupied';return;}
       if(job.route==='mobile'){
-        result=await window.startrail.handoffMobile(job.platform,db.brief,true);
+        result=await window.startrail.handoffMobile(job.platform,db.brief,true,job.ticket);
         return;
       }
       const ready=await window.startrail.launchPlatform(job.platform);
       if(ready) {
-        result=await window.startrail.openSkydive(job.platform,db.brief);
+        result=await window.startrail.openSkydive(job.platform,db.brief,job.ticket);
+        if(result==='occupied')return;
         if(result!=='blocked'){ setIssued(sheet);return; }
       }
       const row=(await window.startrail.accounts()).find(a=>a.platform===job.platform);
@@ -455,7 +458,19 @@ function App() {
     setSide(true);
     requestAnimationFrame(() => document.getElementById('input')?.focus());
   }
-  async function sync(action, id) {
+  async function cancelHandoff(held) {
+    await task(async()=>{
+      const current=await window.startrail.executionStatus();
+      if(current?.attempt!==held.attempt)throw Error('占用状态已变化，请重新核对。');
+      if(receiptDraft.trim())throw Error('请先核对已有回执。');
+      await sync({type:'handoff.cancel',ticket:current.ticket,other:current.ticket!==job.ticket});
+      await window.startrail.releaseExecution(current.ticket,current.attempt);
+    });
+  }
+  async function sync(action, id, localBlock=false) {
+    const receipt=!localBlock && action?.type==='import' && job && action.batch?.jobId===job.id &&
+      action.batch.query===job.query ? await window.startrail?.executionStatus?.() : null;
+
     if (hasAccounts && action?.type === 'import' && action.batch?.status === 'blocked') {
       // An access checkpoint never needs the free-form explanation or page contents.
       const { query, jobId, posts } = action.batch;
@@ -466,6 +481,7 @@ function App() {
           query,
           jobId,
           status: 'blocked',
+          ...(job?.route==='mobile'?{cause:mobileFailure(action.batch.reason)}:{}),
           unavailable: action.batch.unavailable === true,
           posts: [],
         },
@@ -475,6 +491,10 @@ function App() {
       '/api/studio?id=' + (id || ''),
       action ? { ...action, project: p?.id, rev: db.rev } : undefined,
     );
+    if(receipt && receipt.ticket===job.ticket && next.plan?.next?.ticket!==job.ticket){
+      await window.startrail.releaseExecution(receipt.ticket,receipt.attempt)
+        .catch(()=>setError('回执已保存，请核对本机交接状态。'));
+    }
     // Refreshing a stale draft must not silently select an older project.
     setDB(db && !p && !action && !id ? { ...next, p: null, brief: '', plan: null } : next);
     if (!(
@@ -874,6 +894,7 @@ function App() {
           )}
           {(name === 'plan' || name === 'memory') && (
             <Transfer
+              cancelHandoff={cancelHandoff}
               launchPlatform={launchPlatform}
               receiptDraft={receiptDraft}
               setReceiptDraft={setReceiptDraft}

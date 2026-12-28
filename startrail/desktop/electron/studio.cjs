@@ -1,8 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const call = (action, ...args) => ipcRenderer.invoke('studio:' + action, ...args);
 contextBridge.exposeInMainWorld('startrail', {
+  executionStatus: () => call('executionStatus'),
+  releaseExecution: (ticket, attempt) => call('releaseExecution',ticket,attempt),
   openMirror: () => call('openMirror'),
-  handoffMobile: (platform,brief,confirmed) => call('handoffMobile',platform,brief,confirmed),
+  handoffMobile: (platform,brief,confirmed,ticket) => call('handoffMobile',platform,brief,confirmed,ticket),
   accounts: () => call('accounts'),
   onAccount(fn) {
     const listener = (_event, data) => fn(data);
@@ -14,5 +16,5 @@ contextBridge.exposeInMainWorld('startrail', {
   hide: () => call('hide'),
   launchPlatform: (platform) => call('launchPlatform', platform),
   confirmAccount: (platform) => call('confirmAccount', platform),
-  openSkydive: (platform, brief) => call('openSkydive', platform, brief),
+  openSkydive: (platform, brief, ticket) => call('openSkydive', platform, brief, ticket),
 });

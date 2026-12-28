@@ -4,6 +4,13 @@ import { channels } from './research-options.js';
 // account centre sends only platform names to the project, never credentials.
 export const accountCenter = () => process.env.STARTRAIL_ACCOUNT_CENTER === '1';
 
+// Only retain a controlled category. Free-form device output can contain private text.
+export function mobileFailure(value){
+  return ['镜像断连','黑屏','输入失败','翻页失败','链接未同步','需要登录','需要验证'].find(
+    label=>typeof value==='string' && value.trim().startsWith(label)
+  ) || '手机检索受阻';
+}
+
 export function checkpointMatches(a, b) {
   return (
     a?.platform === b.platform &&
@@ -35,6 +42,7 @@ export function waitingFor(p, platform) {
 // recovered work. A new sheet or a completed page releases this reservation.
 export function restorePlatform(p, platform, current) {
   if (current) p.inFlight = current;
+  if (p.mobileFailures) delete p.mobileFailures[platform];
   if (p.unavailable) p.unavailable = p.unavailable.filter((name) => name !== platform);
   p.authPending = (p.authPending || []).filter((name) => name !== platform);
   if (p.pauseReason === 'blocked' && p.blocked?.platform === platform) {
