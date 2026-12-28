@@ -1,7 +1,7 @@
 import { types, typeNames } from '../src/core/research-types.js';
 import { useState } from 'react';
 import { Button, Input } from '@heroui/react';
-import { Bookmark, ChevronDown, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Bookmark, ChevronDown, SlidersHorizontal, Trash2, Plus, X, Smartphone, Monitor } from 'lucide-react';
 import {
   defaults,
   scopeOf,
@@ -30,6 +30,19 @@ export function Choices({ label, values, value, onChange }) {
       ))}
     </div>
   );
+}
+export function ExtraTasks({kind,extra,edit}){
+  const remaining=typeNames.filter(k=>k!==kind&&!extra.includes(k));
+  return <div className="row wrap extrasLine">
+    {extra.length>0 && <small>附加任务</small>}
+    {extra.map(k=><Button key={k} size="sm" variant="secondary" aria-label={'移除附加任务'+k} onPress={()=>edit({extra:extra.filter(x=>x!==k)})}>{k}<X/></Button>)}
+    {remaining.length>0 && <label className="addTask"><Plus/>添加任务
+      <select value="" aria-label="添加任务" onChange={e=>{if(e.target.value)edit({extra:[...extra,e.target.value]})}}>
+        <option disabled value="">附加任务 · 不另计数量</option>
+        {remaining.map(k=><option key={k}>{k}</option>)}
+      </select>
+    </label>}
+  </div>
 }
 export function Start({
   db,
@@ -130,6 +143,16 @@ export function Start({
             </Button>
           </div>
         )}
+        {window.startrail?.openMirror && <section>
+          <h3>检索方式</h3>
+          <div className="row wrap">
+            <div className="routes" role="group" aria-label="检索方式">
+              <button aria-pressed={o.route==='mobile'} onClick={()=>edit({route:'mobile'})}><Smartphone/>手机 App</button>
+              <button aria-pressed={o.route!=='mobile'} onClick={()=>edit({route:'web'})}><Monitor/>电脑网页</button>
+            </div>
+            <small>{o.route==='mobile'?'开始后确认手机镜像 · 不自动切换网页':'使用星迹的平台官网窗口'}</small>
+          </div>
+        </section>}
         <section>
           <h3>调研方向</h3>
           {field('direction', '调研方向', '例如，日系通勤眼妆、拼图排版、夏季饮品包装…', {
@@ -145,28 +168,7 @@ export function Start({
             value={o.kind}
             onChange={(kind) => edit({ kind, extra: o.extra.filter((k) => k !== kind) })}
           />
-          <div className="row wrap extrasLine">
-            <small>附加任务 · 可多选</small>
-            {typeNames
-              .filter((k) => k !== o.kind)
-              .map((k) => (
-                <Button
-                  key={k}
-                  size="sm"
-                  variant={o.extra.includes(k) ? 'primary' : 'ghost'}
-                  aria-label={'附加' + k}
-                  aria-pressed={o.extra.includes(k)}
-                  onPress={() =>
-                    edit({
-                      extra: o.extra.includes(k) ? o.extra.filter((x) => x !== k) : [...o.extra, k],
-                    })
-                  }
-                >
-                  {o.extra.includes(k) ? '✓ ' : '＋ '}
-                  {k}
-                </Button>
-              ))}
-          </div>
+          <ExtraTasks kind={o.kind} extra={o.extra} edit={edit}/>
         </section>
         <section>
           <h3>目标市场</h3>

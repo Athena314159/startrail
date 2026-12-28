@@ -391,6 +391,16 @@ export function createCenter(win, origin, dir, openSkydive) {
     }
   });
   const calls = {
+    async openMirror(){
+      if(process.platform!=='darwin')return 'manual';
+      const {shell}=await import('electron');
+      return (await shell.openPath('/System/Applications/iPhone Mirroring.app'))?'manual':'opened';
+    },
+    handoffMobile(name,brief,confirmed){
+      if(confirmed!==true||!rows.has(name)||typeof brief!=='string'||!brief.includes('限当前手机镜像中的'+name+' App')||brief.length>500000)return 'blocked';
+      clipboard.writeText(brief);
+      return openSkydive();
+    },
     accounts: () => [...rows.values()].map(describe),
     present: (name, mode, bounds) => !changing && present(name, mode, bounds),
     resize,

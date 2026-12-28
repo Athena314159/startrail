@@ -941,4 +941,12 @@ pre,
 }
 .crumb .syncStatus{font-size:12px;white-space:nowrap;color:var(--muted);cursor:pointer}.crumb .syncStatus:hover{color:var(--accent)}
 
+.addTask,.routes,.routes button {display:inline-flex;align-items:center;gap:7px}
+.addTask {position:relative;color:var(--accent);padding:6px 8px;font-size:13px}
+.addTask svg,.extrasLine .lucide {width:15px;height:15px}
+.sheet .addTask select,.addTask select {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.addTask:focus-within {outline:2px solid var(--accent);border-radius:10px}
+.routes {background:var(--surface);border-radius:14px;padding:4px;gap:2px}
+.routes button {padding:9px 16px;color:var(--muted);border-radius:11px}
+.routes button[aria-pressed=true]{color:var(--accent);background:var(--bubble);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 55%,transparent)}
 .accountHint[hidden] { display: none; }

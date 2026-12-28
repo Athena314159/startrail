@@ -47,16 +47,18 @@ export async function saveCover(p, t, file) {
 
 export async function parseHandoff(text, job) {
   const raw = text.trim().replace(/^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i, '$1');
-  const receipt = /^星迹-([a-f0-9]{10})\s+(受阻|线索|额度用尽)(?:\s+([\s\S]+))?$/i.exec(raw);
+  const receipt = /^星迹-([a-f0-9]{10})\s+(受阻|线索|待核|额度用尽)(?:\s+([\s\S]+))?$/i.exec(raw);
   if (receipt) {
     if (!job?.ticket || receipt[1].toLowerCase() !== job.ticket)
       throw Error('回执不属于当前轮次，请核对检索单。');
-    const status = { 受阻: 'blocked', 线索: 'lead', 额度用尽: 'quota' }[receipt[2]];
+    const status = { 受阻: 'blocked', 线索: 'lead', 待核:'lead', 额度用尽: 'quota' }[receipt[2]];
     const fields = (receipt[3] || '').trim().split(/\s+/);
-    const url = status === 'lead' ? fields.shift() : undefined;
+    const pending=receipt[2]==='待核';
+    if(pending && job.route!=='mobile')throw Error('待核文字回执仅用于手机检索。');
+    const url = receipt[2]==='线索' ? fields.shift() : undefined;
     return {
       type: 'import',
-      batch: { query: job.query, jobId: job.id, status, posts: [], url, reason: fields.join(' ') },
+      batch: { query: job.query, jobId: job.id, status, posts: [], url, ...(pending?{pending:true}:{}), reason: fields.join(' ') },
     };
   }
   let batch;

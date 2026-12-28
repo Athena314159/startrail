@@ -174,7 +174,7 @@ function Assistant({
                 </small>
               </div>
             )}
-            {openAccount && (
+            {openAccount && plan.next.route!=='mobile' && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -191,18 +191,18 @@ function Assistant({
                 Instagram 账号与验证
               </Button>
             )}
-            <small>需本机协助 · 等待原帖回传</small>
+            <small>{plan.next.route==='mobile'?'手机 App':'电脑网页'} · 等待原帖回传</small>
           </div>
         )}
         {!!p?.clues?.length && (
           <details>
             <summary>待核原帖 · {p.clues.length} 条，不计入选</summary>
             {p.clues.map((c) => (
-              <section className="clue" key={c.url}>
+              <section className="clue" key={c.url||c.id}>
                 {c.meta?.cover && <img loading="lazy" src={c.meta.cover} alt="YouTube 视频封面" />}
-                <a target="_blank" rel="noopener noreferrer" href={c.url}>
-                  {c.market} · {c.platform} ↗ {c.meta?.title}
-                </a>
+                {c.url?<a target="_blank" rel="noopener noreferrer" href={c.url}>
+                  {c.market} · {c.platform}{c.short?' · 分享短链待核实':''} ↗ {c.meta?.title}
+                </a>:<small>{c.market} · {c.platform} · 手机笔记待补链接</small>}
                 {c.meta ? (
                   <small>{c.meta.author} · 已核标题和频道，画面待核</small>
                 ) : (
@@ -214,7 +214,7 @@ function Assistant({
                     <p>{c.note}</p>
                   </details>
                 )}
-                {db.desktop && c.platform === 'YouTube' && !c.meta && !p.paused && !p.locked && (
+                {db.desktop && c.url && c.platform === 'YouTube' && !c.meta && !p.paused && !p.locked && (
                   <Button
                     size="sm"
                     variant="secondary"
@@ -389,7 +389,7 @@ function App() {
     }});
   }
   const platformState=accounts.directory[job?.platform]?.status;
-  const interrupted=issued===sheet && !!issued && ['login','challenge','error'].includes(platformState);
+  const interrupted=job?.route!=='mobile' && issued===sheet && !!issued && ['login','challenge','error'].includes(platformState);
   useEffect(()=>{
     if(!interrupted || busy || inFlight.current || receiptDraft.trim())return;
     setIssued(null);
@@ -399,6 +399,10 @@ function App() {
     let result='blocked';
     await task(async()=>{
       if(receiptDraft.trim())return;
+      if(job.route==='mobile'){
+        result=await window.startrail.handoffMobile(job.platform,db.brief,true);
+        return;
+      }
       const ready=await window.startrail.launchPlatform(job.platform);
       if(ready) {
         result=await window.startrail.openSkydive(job.platform,db.brief);
@@ -480,10 +484,11 @@ function App() {
       next.plan?.next
     ))
       setPanel(null);
+    if(action?.type==='new' && next.plan?.next?.route==='mobile')show('plan');
     if (next.p?.id !== p?.id) accounts.close();
     if (action?.type === 'import' && action.batch?.status === 'blocked') {
       const platform = db.plan?.next?.platform;
-      if (action.batch.unavailable) {
+      if (action.batch.unavailable || next.p?.options?.route==='mobile') {
         setSide(true);
         if (!next.plan?.next) setPanel(null);
       } else if (pendingAccounts(next.p).includes(platform)) openAccount(platform, 'browse');
@@ -548,7 +553,7 @@ function App() {
     return ()=>{closed=true;clearInterval(timer)};
   },[db,p,panel,planning,bundle,text,accounts.view]);
   const inferred = infer(text);
-  const options = { ...defaults, ...inferred, ...manual };
+  const options = { ...defaults,...(window.startrail?.openMirror?{route:'mobile'}:{}), ...inferred, ...manual };
   options.extra = options.extra.filter((k) => k !== options.kind);
   const edit = (values) => {
     setManual((m) => ({ ...m, ...values }));
@@ -773,7 +778,7 @@ function App() {
             {...{ db, execute, options, edit, savePreset, text, busy }}
             conflicts={choices}
             applyPreset={(o) => {
-              setManual(o);
+              setManual({...o,...(window.startrail?.openMirror?{route:'mobile'}:{})});
               setConfirmed({});
               setError('');
             }}

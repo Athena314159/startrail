@@ -1,7 +1,7 @@
 import { Vision } from './vision.jsx';
 import { policy } from '../src/core/research-types.js';
 import { Document } from './document.jsx';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Chip, Modal, Spinner, Card } from '@heroui/react';
 import {
   Copy as CopyIcon,
@@ -331,6 +331,19 @@ export function Transfer({
   plan,
   pasteResult,
 }) {
+  const mobile=!memory&&plan?.next?.route==='mobile';
+  const [verified,confirm]=useState(false);
+  const [hint,note]=useState('请打开手机镜像，进入目标 App 的公开搜索页。');
+  const [waiting,wait]=useState(false);
+  useEffect(()=>{
+    if(!waiting)return;
+    if(value.trim()){wait(false);note('已收到输入，核对后再导入。');return;}
+    const timer=setTimeout(()=>{
+      wait(false);
+      note('两分钟内未收到回执。检索单仍保留，未自动重发。请勿同时启动第二轮。');
+    },120000);
+    return ()=>clearTimeout(timer);
+  },[waiting,value]);
   return memory ? (
     <>
       <p>以 JSON 交换包含样本名称与市场的项目偏好，不包含图片和对话。</p>
@@ -348,6 +361,16 @@ export function Transfer({
     </>
   ) : (
     <>
+      {mobile && <>
+        <h3>手机 App · {plan.next.platform}</h3>
+        <div className="row wrap"><Button size="sm" variant="secondary" onPress={async()=>{
+          confirm(false);
+          const state=await window.startrail?.openMirror?.().catch(()=>null);
+          note(state==='opened'?'已请求打开 iPhone 镜像。请核对画面与账号。':'请手动打开可操作的镜像窗口，连接后再确认。');
+        }}>打开手机镜像</Button><small role="status">{hint}</small></div>
+        <label className="row"><input type="checkbox" checked={verified} onChange={e=>confirm(e.target.checked)}/>我已确认镜像中的{plan.next.platform}可操作，已隐藏私人通知</label>
+        <small>输入失败时检索单会引导 Skydive 尝试拼音联想并核对关键词。如需验证，请先在 Skydive 中停止当前任务。</small>
+      </>}
       <p>
         在 Skydive
         粘贴并发送检索单，保持此窗口打开。它可以把原帖、待核线索或受阻原因填回下方。请核对回传内容。
@@ -356,7 +379,7 @@ export function Transfer({
         可使用订阅和已有点数。星迹不购买点数、不调整充值设置。需要中止时请在 Skydive 停止任务。
       </small>
       <div className="row wrap">
-        {openAccount && (
+        {openAccount && !mobile && (
           <Button
             size="sm"
             variant="secondary"
@@ -374,8 +397,13 @@ export function Transfer({
         <Copy
           text={brief}
           handoff={plan.next.platform}
-          launchPlatform={launchPlatform}
-          disabled={busy || !!value.trim()}
+          launchPlatform={async()=>{
+            if(mobile&&!verified)return 'blocked';
+            const result=await launchPlatform();
+            if(mobile){confirm(false);wait(result!=='blocked');note(result==='blocked'?'请核对镜像后重试。':'已复制检索单，请粘贴到 Skydive 并发送。等待回执。')}
+            return result;
+          }}
+          disabled={busy || !!value.trim() || (mobile && (waiting || !verified || !window.startrail?.handoffMobile))}
         />
         <FilePicker
           id="upload"
@@ -388,7 +416,7 @@ export function Transfer({
           导入结果
         </FilePicker>
       </div>
-      {openAccount && (
+      {openAccount && !mobile && (
         <small>
           星迹只负责检索单排队。请在平台专用窗口调研，下方仅填写检索结果。
           {value.trim() && '已有回执，请先核对或清空后再发送。'}

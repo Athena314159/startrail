@@ -148,6 +148,10 @@ export function resolveOptions(input, now = new Date()) {
       invalid('调研条件格式不正确');
     o[k] = typeof v === 'string' ? v.trim() : v;
   }
+  if (input?.route !== undefined) {
+    if (!['mobile','web'].includes(input.route)) invalid('请选择手机 App 或电脑网页。');
+    o.route=input.route;
+  }
   if (!o.direction || o.direction.length > 100 || /[\r\n]/.test(o.direction))
     invalid('请填写调研方向，最多 100 字。');
   if (!/^\d+$/.test(o.quantity) || !Number.isSafeInteger(+o.quantity) || +o.quantity < 1)

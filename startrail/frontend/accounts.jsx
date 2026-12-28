@@ -8,7 +8,7 @@ const bridge = window.startrail;
 export const hasAccounts = !!bridge?.accounts;
 
 export function pendingAccounts(p) {
-  return hasAccounts && p ? channels.filter((platform) => waitingFor(p, platform)) : [];
+  return hasAccounts && p && p.options?.route!=='mobile' ? channels.filter((platform) => waitingFor(p, platform)) : [];
 }
 
 // Only a fresh connection event can release a checkpoint. A cached "connected"
@@ -27,7 +27,7 @@ export function useAccounts(p, busy, resume) {
       const { platform, status } = account;
       if (!channels.includes(platform)) return;
       setDirectory((rows) => ({ ...rows, [platform]: account }));
-      if (account.snapshot) return;
+      if (account.snapshot || current.current?.options?.route==="mobile") return;
       const project = current.current;
       setVerified((queue) => {
         const rest = queue.filter((q) => q.platform !== platform);
@@ -273,6 +273,11 @@ export function AccountCenter({ accounts, db, n, suspended, showPlan }) {
 }
 
 export function PendingAccounts({ db, open }) {
+  if(db.p?.options?.route==='mobile'){
+    const names=channels.filter(name=>waitingFor(db.p,name));
+    if(!names.length)return null;
+    return <section className="pendingAccounts"><strong>手机端待恢复 · {names.join('、')}</strong><p>请在镜像中完成验证，再输入「重试 {names[0]}」。原检索位置已保留。</p></section>
+  }
   const pending = pendingAccounts(db.p);
   if (!pending.length) return null;
   return (

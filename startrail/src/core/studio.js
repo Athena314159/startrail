@@ -118,11 +118,25 @@ function ingest(p,b,db){
   const job=prepareBatch(p,b);
   if(b?.status==='lead'){
     if(!job.id || b.query!==job.query || !Array.isArray(b.posts) || b.posts.length) fail('请核对线索对应的检索单。');
-    const url=postURL(b.url,job.platform);
+    if(job.route==='mobile' && b.pending===true && b.url==null){
+      const note=String(b.reason||'').trim();
+      if(!/^.{1,180}｜.{1,80}｜.{1,50}$/u.test(note)||looksLikeLogin(note)||/:\/\//.test(note))fail('待核回执需要公开标题｜作者｜日期，不可包含登录信息。');
+      if(p.clues?.some(c=>c.platform===job.platform&&c.note===note))fail('已记录这条待核笔记。');
+      (p.clues??=[]).push({id:randomUUID(),market:job.market,platform:job.platform,note,route:'mobile'});
+      p.handoffSeq=(p.handoffSeq||0)+1;
+      say(p,'已记录手机原帖信息，需补链接核验，暂不计入调研数量。');
+      return;
+    }
+    const candidate=job.platform==='小红书' && typeof b.url==='string' &&
+      /^http:\/\/(?:www\.)?xhslink\.com\/(?:[ao]\/)?[A-Za-z0-9_-]{3,128}\/?(?:[?#]\S*)?$/i.test(b.url)
+      ? b.url.replace(/^http:/i,'https:') : b.url;
+    const link=https(candidate);
+    const short=job.platform==='小红书' && /^(www\.)?xhslink\.com$/.test(link.hostname) && !link.port && /^\/(?:[ao]\/)?[A-Za-z0-9_-]{3,128}\/?$/.test(link.pathname);
+    const url=short ? link.origin+link.pathname.replace(/\/$/,'') : postURL(b.url,job.platform);
     if(p.trends.some(t=>t.posts.some(e=>e.url===url)) || p.clues?.some(c=>c.url===url)) fail('该链接已记录，请继续核查原帖。');
     const note=typeof b.reason==='string'?b.reason.trim().slice(0,180):'';
     if(accountCenter()&&looksLikeLogin(note))fail('待核线索不能包含密码或验证码。');
-    (p.clues??=[]).push({url,market:job.market,platform:job.platform,note});
+    (p.clues??=[]).push({url,market:job.market,platform:job.platform,note,...(short?{short:true}:{}),...(job.route?{route:job.route}:{})});
     p.handoffSeq=(p.handoffSeq||0)+1;
     say(p,'已保存一条待核线索。请补齐作者、日期和图集后再计入样本。');
     return;
@@ -386,6 +400,7 @@ export function applyStudio(db,a={},proposal=null){
   if(a.type==='memory.export') return {memory:exportMemory(db)};
   let imported;
   const resume=a.type==='account.resume';
+  if(resume && p?.options?.route==='mobile')fail('请在手机端核实后手动重试。');
   if(resume&&(!accountCenter()||!p||!channels.includes(a.platform)))fail('请选择当前项目的账号平台。');
   // A repeated connection event must not create messages, change the revision,
   // or mark a second attempt as successful.

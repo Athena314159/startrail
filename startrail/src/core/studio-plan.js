@@ -71,6 +71,10 @@ function queue(p, gaps = evidenceGaps(p)) {
   const next = jobs[0]?.job;
   if (next) next.id = [p.id, p.history.length + 1, p.notes.length, next.market, next.platform].join('/');
   if (next) {
+    if(p.options?.route==='mobile'){
+      next.route='mobile';
+      next.id+='/mobile';
+    }
     if (p.attempt) next.id += '/r' + p.attempt;
     const context = [next.id, next.query, next.cursor, p.goal, p.markets, p.handoffSeq || 0];
     next.ticket = createHash('sha256').update(JSON.stringify(context)).digest('hex').slice(0,10);
@@ -121,18 +125,24 @@ export function brief(p, plan) {
     '同市场、同平台历史原帖，仅作为检索线索，不重复抓取或充当本轮新增证据 ' + JSON.stringify(plan.sources || []),
     '已见样本（勿重复计数）' + JSON.stringify(previous),
     '已见原帖 ' + JSON.stringify(posts),
-    '待核原帖线索，仅补缺失证据 '+JSON.stringify((p.clues||[]).filter(x=>x.market===market&&x.platform===platform).map(x=>x.url).slice(-10)),
+    '待核原帖线索，仅补缺失证据 '+JSON.stringify((p.clues||[]).filter(x=>x.market===market&&x.platform===platform).map(x=>x.url||x.note).slice(-10)),
     '已执行查询及游标 ' + JSON.stringify(p.history.map(h => [h.market, h.platform, h.query, h.cursor])),
-    ...(accountCenter()?[
+    ...(job.route==='mobile'?[
+      '限当前手机镜像中的'+platform+' App，只读公开原帖。禁止改用网页、切换账号、互动、发送分享、查看私人页面、操作登录或处理验证码。',
+      '先确认画面与目标 App。镜像暂停时只在同一镜像窗口尝试一次继续或重试，核实是否已有进度。登录或授权立即停止。中文输入后读回搜索框，若粘贴无效，清除本轮残留后逐键输入拼音，使用联想词右侧箭头填入，删除多余后缀。只有搜索框完整匹配目标词才提交。已在相同搜索结果页时不要再次提交。禁止猜测或重复点击。',
+      '若滚动无效，核对当前可见原帖，不把原地停留当成翻页。手机提示已复制不等于电脑已收到。没有对应的有效链接时只回填「星迹-'+job.ticket+' 待核 公开标题｜公开作者｜可见日期」，日期无法确认时写待核，不得粘贴无关剪贴板内容。',
+      '只搜索本轮关键词，核对输入后搜索，向下滚动并打开一条公开原帖。可用复制链接获取原帖地址。只接受真实来源，不能核实图集时仅回传线索。',
+      '重试后仍断连、黑屏或输入不匹配时停止，写明失败步骤和最后确认的页面，回传「星迹-'+job.ticket+' 受阻 失败步骤和最后确认的页面」。'
+    ]:accountCenter()?[
       '只在星迹的「'+platform+'」专用窗口内只读查看公开原帖，复用本机登录状态，不得切换浏览器或账号。',
       '需要登录或验证时，回传下方受阻回执，立即停止并交给用户。禁止接触账号设置、密码、验证码、恢复代码或登录状态数据，不得操作登录、填充、验证或授权。'
     ]:platform==='Instagram'?[
       '只在星迹的「星迹 · Instagram 账号」窗口内查看公开原帖。可在检索单点「打开 Instagram 账号」唤起，复用本机登录状态。不要切换到 Chrome 或其他账号。',
       '每次需要登录时，在 Instagram 官方账号密码页点一次「钥匙串填充」发起本机授权，然后立即停止并交给用户。遇验证码无需再次填充密码。不要操作保存、清除或登录按钮，禁止查看、索取、输入、复制、记录密码或验证码，不处理安全验证。遇到验证码只交给用户在 Instagram 官网输入。'
     ]:['只读查看公开原帖，禁止登录。']),
-    '禁止修改账户、互动、发送消息或下载。请回到星迹的「检索单与导入」，把 JSON 填入「本轮结果」，点击「核对并导入本轮结果」一次即停。不得确认样本或发布。',
+    job.route==='mobile'?'禁止修改账户或下载。回到星迹的「检索单与导入」，把回执填入「本轮结果」后停止，交给本人核对。':'禁止修改账户、互动、发送消息或下载。请回到星迹的「检索单与导入」，把 JSON 填入「本轮结果」，点击「核对并导入本轮结果」一次即停。不得确认样本或发布。',
     '无法提供完整证据时，在同一输入框改填一条简短回执。遇登录或验证只填「星迹-'+job.ticket+' 受阻 需要登录」；只有真实原帖链接填「星迹-'+job.ticket+' 线索 https://原帖地址 简述」；额度用完填「星迹-'+job.ticket+' 额度用尽」。请替换占位文字，不可编造。',
-    '返回一个 JSON。保留 jobId 和 query。cursor 是下一页游标或最后查看的帖子标识。已查完时设 done=true。额度用完时改 status 为 quota，停止执行。',
+    '仅在证据齐全时返回一个 JSON。保留 jobId 和 query。cursor 是下一页游标或最后查看的帖子标识。已查完时设 done=true。额度用完时改 status 为 quota，停止执行。',
     'posts 每篇一项。work 为跨平台统一的原作品标识。checked 仅在全部图片及相关性核验后填 true。signal 只填可核实的互动数据。capturedAt 可提供实际采集时间（ISO 8601）。可提供 thumbnail 本地预览（JPEG、PNG 或 WebP 的 data URL）。',
     JSON.stringify({ jobId: job.id, query, status: 'ok', cursor: '', done: false, leads: [],
       posts: [{ trend: policy(p).unit+'名称',findings:Object.fromEntries(purposes.map(k=>[k,''])), market, platform, author: '原作者', work: '作品编号', date: p.end,

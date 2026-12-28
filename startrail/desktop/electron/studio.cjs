@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const call = (action, ...args) => ipcRenderer.invoke('studio:' + action, ...args);
 contextBridge.exposeInMainWorld('startrail', {
+  openMirror: () => call('openMirror'),
+  handoffMobile: (platform,brief,confirmed) => call('handoffMobile',platform,brief,confirmed),
   accounts: () => call('accounts'),
   onAccount(fn) {
     const listener = (_event, data) => fn(data);
