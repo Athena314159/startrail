@@ -69,8 +69,7 @@ function report(force = false, confirm = false) {
     confirm &&
     status === 'unknown' &&
     document.readyState === 'complete' &&
-    document.body?.childElementCount &&
-    !document.hidden
+    document.body?.childElementCount
   )
     manualAt = location.href;
   if (manualAt) status = 'confirmed';
@@ -114,5 +113,5 @@ ipcRenderer.on('official:login', (_, pair) => {
   });
 });
 setInterval(() => {
-  if (!document.hidden) report();
+  if (platform) report();
 }, 950);

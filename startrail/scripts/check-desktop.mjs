@@ -130,6 +130,9 @@ if (!process.versions.electron) {
       assert.equal(failure.status, 'error');
       assert.equal(failure.httpError, 400);
       console.log('PASS HTTP 400 is not a login prompt');
+      // Return from the external Instagram window before interacting with the main window.
+      root.show();
+      root.focus();
       const tiktok = session.fromPartition('persist:channel-www.tiktok.com');
       tiktok.protocol.handle(
         'https',
@@ -148,7 +151,15 @@ if (!process.versions.electron) {
         false,
       );
       await page('document.querySelector(".accountHint button").click()');
-      await wait(async () => (await tkState()).status === 'confirmed');
+      await wait(async () => (await tkState()).status === 'confirmed').catch(async (err) => {
+        console.log(
+          'Fixture status',
+          await tkState(),
+          await run(tk, '[document.readyState,document.hidden]'),
+          await page('document.querySelector(".accountHint")?.innerText'),
+        );
+        throw err;
+      });
       await run(tk, `document.body.innerHTML='<input autocomplete="one-time-code">'`);
       await wait(async () => (await tkState()).status === 'challenge');
       assert.equal(await page('window.startrail.confirmAccount("TikTok")'), false);

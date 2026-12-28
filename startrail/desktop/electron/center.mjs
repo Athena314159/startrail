@@ -65,7 +65,12 @@ export function createCenter(win, origin, dir, openSkydive) {
     platform: r.platform,
     status: r.status,
     expired: r.status === 'login' && !!r.wasConnected,
-    canConfirm: r.status === 'unknown' && panel?.r === r && !panel.manage && r.parent === win,
+    canConfirm:
+      r.status === 'unknown' &&
+      panel?.r === r &&
+      !panel.manage &&
+      r.parent === win &&
+      r.loaded === true,
     httpError: r.httpError || undefined,
     saved: r.platform === instagram && vault.saved,
     automatic: r.platform === instagram && vault.automatic,
@@ -94,6 +99,7 @@ export function createCenter(win, origin, dir, openSkydive) {
     r.external?.close();
     if (r.view && !r.view.webContents.isDestroyed()) r.view.webContents.close();
     r.view = null;
+    r.loaded = false;
     r.httpError = null;
   }
   function check(r) {
@@ -130,12 +136,18 @@ export function createCenter(win, origin, dir, openSkydive) {
       }
     });
     wc.on('dom-ready', () => check(r));
+    wc.on('did-finish-load', () => {
+      if (r.view !== view || r.httpError) return;
+      r.loaded = true;
+      check(r);
+    });
     wc.on('did-navigate-in-page', (_e, _url, main) => {
       if (main) check(r);
     });
     wc.on('did-start-navigation', (details) => {
       if (r.view === view && details.isMainFrame && !details.isSameDocument) {
         r.httpError = null;
+        r.loaded = false;
         update(r, 'checking');
       }
     });
