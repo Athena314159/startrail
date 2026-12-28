@@ -78,7 +78,7 @@ export function FilePicker({
   );
 }
 
-function Copy({ text, handoff, launchPlatform, disabled = false }) {
+function Copy({ text, handoff, launchPlatform, disabled = false, secondary=false }) {
   const desktop = window.startrail;
   const skydive = window.webkit?.messageHandlers?.openSkydive;
   const [status, setStatus] = useState('');
@@ -136,13 +136,13 @@ function Copy({ text, handoff, launchPlatform, disabled = false }) {
   return (
     <Button
       size="sm"
-      variant={handoff ? 'primary' : 'secondary'}
+      variant={handoff && !secondary ? 'primary' : 'secondary'}
       isDisabled={disabled || launching}
       onPress={copy}
     >
       {status === '已复制' ? <Check /> : <CopyIcon />}
       {status ||
-        (handoff ? (desktop || skydive ? '复制并打开 Skydive' : '复制给 Skydive') : '复制内容')}
+        (handoff ? secondary ? '复制并手动发送' : (desktop || skydive ? '复制并打开 Skydive' : '复制给 Skydive') : '复制内容')}
     </Button>
   );
 }
@@ -315,6 +315,19 @@ export function Delivery({ result, approve, busy }) {
     </>
   );
 }
+const deliveryStates = {
+  blocked:'请将星迹窗口置于前台，并核对当前检索单。未发送。',
+  permission:'星迹没有辅助功能权限，未发送。可用下方复制交接。',
+  missing:'本机发送组件不可用，未发送。',
+  mirror:'请先连接并显示 iPhone 镜像，未发送。',
+  instance:'未找到唯一可验证的 Skydive 实例，未发送。',
+  draft:'Skydive 已有输入内容，已保留，未发送。',
+  focus:'无法核对目标输入框，未发送。',
+  busy:'无法确认 Skydive 空闲，未发送。',
+  occupied:'已有检索单等待核对。',
+  submitted:'已尝试提交，等待本轮回执。请勿重发。',
+  uncertain:'未确认投递结果，保留占用，未重发。'
+};
 export function Transfer({
   openAccount,
   launchPlatform,
@@ -335,6 +348,17 @@ export function Transfer({
   const mobile=!memory&&plan?.next?.route==='mobile';
   const [verified,confirm]=useState(false);
   const [hint,note]=useState('请打开手机镜像，进入目标 App 的公开搜索页。');
+  const direct=mobile && plan.next.platform==='小红书' && !!window.startrail?.sendMobile;
+  const [preflight,setPreflight]=useState('');
+  const diagnostic=typeof preflight==='string' && preflight.startsWith('test-');
+  useEffect(()=>{
+    if(!direct || !window.startrail?.preflightMobile)return;
+    let cancelled=false;
+    window.startrail.preflightMobile().then(status=>{
+      if(!cancelled)setPreflight(status||'blocked');
+    }).catch(()=>{if(!cancelled)setPreflight('missing')});
+    return ()=>{cancelled=true};
+  },[direct]);
   const monitor=!memory && window.startrail?.executionStatus;
   const [held,setHeld]=useState(null);
   const [unavailable,setUnavailable]=useState(false);
@@ -370,6 +394,7 @@ export function Transfer({
     </>
   ) : (
     <>
+      {direct && value.trim() && <small role="status">{value.trim().startsWith('星迹-'+plan.next.ticket+' ')?'本轮票号匹配，标题、作者和证据仍待核对。':'尚未确认本轮票号，请核对再导入。'}</small>}
       {unavailable && <p role="alert">无法核对本机交接状态，已暂停新交接。</p>}
       {held && <section className="handoffState">
         <p role="status">{held.platform} · {held.route==='mobile'?'手机 App':'电脑网页'} · {held.ticket===plan.next.ticket?'本轮':'另一轮'} {held.ticket}</p>
@@ -386,18 +411,19 @@ export function Transfer({
       </section>}
       {mobile && <>
         <h3>手机 App · {plan.next.platform}</h3>
+        {direct && preflight && <small role="status">发送预检 · {diagnostic?'仅测试回传，不操作手机 · '+preflight:preflight==='ready'?'已识别镜像窗口和空闲输入框':deliveryStates[preflight]||'未通过，未发送'}</small>}
         <div className="row wrap"><Button size="sm" variant="secondary" onPress={async()=>{
-          confirm(false);
+          confirm(false);setPreflight('');
           const state=await window.startrail?.openMirror?.().catch(()=>null);
           note(state==='opened'?'已请求打开 iPhone 镜像。请核对画面与账号。':'请手动打开可操作的镜像窗口，连接后再确认。');
         }}>打开手机镜像</Button><small role="status">{hint}</small></div>
         <label className="row"><input type="checkbox" checked={verified} onChange={e=>confirm(e.target.checked)}/>我已确认镜像中的{plan.next.platform}可操作，已隐藏私人通知</label>
         <small>输入失败时检索单会引导 Skydive 尝试拼音联想并核对关键词。如需验证，请先在 Skydive 中停止当前任务。</small>
       </>}
-      <p>
+      {direct?<small>单次发送仅查一篇。请先打开空闲的 Skydive。导入待核文字时，若剪贴板有变化，星迹会在本机匹配同标题的小红书分享链接。请勿复制其他内容。</small>:<p>
         在 Skydive
         粘贴并发送检索单，保持此窗口打开。它可以把原帖、待核线索或受阻原因填回下方。请核对回传内容。
-      </p>
+      </p>}
       <small>
         可使用订阅和已有点数。星迹不购买点数、不调整充值设置。需要中止时请在 Skydive 停止任务。
       </small>
@@ -417,7 +443,17 @@ export function Transfer({
             打开 Instagram 账号
           </Button>
         )}
+        {direct && <Button size="sm" variant="primary"
+          isDisabled={(!diagnostic && !verified) || busy || unavailable || !!held || !!value.trim()}
+          onPress={async()=>{
+            setPreflight('');
+            const status=await launchPlatform(true);
+            refresh(x=>x+1);
+            confirm(false);
+            note(deliveryStates[status] || '未确认发送，请核对本轮状态。');
+          }}>{diagnostic?'测试本机回传':'发送到 Skydive'}</Button>}
         <Copy
+          secondary={direct}
           text={brief}
           handoff={plan.next.platform}
           launchPlatform={async()=>{

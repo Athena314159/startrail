@@ -7,6 +7,7 @@ import { createRuntime } from '../../src/runtime.js';
 import { localFirst } from '../../src/server/local-first.js';
 import { openCloud } from '../../src/server/cloud.js';
 import { createApp } from '../../src/server/app.js';
+import { studio } from '../../src/core/studio.js';
 import { secure, createCenter } from './center.mjs';
 
 // Cloud builds carry only a local SSH alias. Authentication stays with OpenSSH.
@@ -117,7 +118,10 @@ async function start() {
       },
     ]),
   );
-  createCenter(win, origin, join(userData, 'Accounts'), openSkydive);
+  createCenter(win, origin, join(userData, 'Accounts'), openSkydive,
+    project=>runtime.cloud ? runtime.cloud.workspace({project}) : studio(runtime.dataDir,{project}),
+    join(app.isPackaged ? process.resourcesPath : resolve(import.meta.dirname,'../../desktop-dist'),'startrail-skydive'),
+    !app.isPackaged && !!process.env.STARTRAIL_DESKTOP_HOME && process.env.STARTRAIL_TEST_HANDOFF==='1');
   app.on('second-instance', () => {
     if (win.isMinimized()) win.restore();
     win.show();

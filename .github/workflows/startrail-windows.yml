@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
-      - run: node --test test/execution.test.mjs test/mobile-route.test.mjs test/account-center.test.mjs test/desktop-windows.test.mjs test/studio-scheduler.test.mjs test/cloud-workspace.test.mjs test/local-first.test.mjs
+      - run: node --test test/dispatch.test.mjs test/xhs-proof.test.mjs test/execution.test.mjs test/mobile-route.test.mjs test/account-center.test.mjs test/desktop-windows.test.mjs test/studio-scheduler.test.mjs test/cloud-workspace.test.mjs test/local-first.test.mjs
       - run: node node_modules/electron/install.js
       - run: npm run test:desktop
         env:

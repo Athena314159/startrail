@@ -82,7 +82,9 @@ try {
         '-o',
         helper,
       ]);
-      extraResource.push(helper);
+      const sender = join(temporary,'startrail-skydive');
+      run('swiftc',['-O','desktop/skydive.swift','-o',sender]);
+      extraResource.push(helper,sender);
     }
     const [folder] = await packager({
       dir,

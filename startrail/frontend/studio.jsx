@@ -396,12 +396,13 @@ function App() {
     setIssued(null);
     task(()=>blockSheet(platformState));
   },[interrupted,busy,platformState,sheet,receiptDraft]);
-  async function launchPlatform() {
+  async function launchPlatform(automatic=false) {
     let result='blocked';
     await task(async()=>{
       if(receiptDraft.trim())return;
       if(await window.startrail.executionStatus?.()){result='occupied';return;}
       if(job.route==='mobile'){
+        if(automatic===true){result=await window.startrail.sendMobile(p.id,job.ticket,true);return;}
         result=await window.startrail.handoffMobile(job.platform,db.brief,true,job.ticket);
         return;
       }
@@ -906,7 +907,16 @@ function App() {
               brief={db.brief}
               plan={db.plan}
               pasteResult={(value) =>
-                task(async () => sync(await parseHandoff(value, db.plan.next)))
+                task(async () => {
+                  const action=await parseHandoff(value,db.plan.next);
+                  const b=action.batch;
+                  if(job.route==='mobile' && job.platform==='小红书' && b.pending && b.status==='lead' && !b.url && typeof b.reason==='string'){
+                    const title=b.reason.split('｜').slice(0,-2).join('｜');
+                    const share=await window.startrail?.matchShare?.(job.ticket,title).catch(()=>null);
+                    if(share){ b.url=share; delete b.pending; }
+                  }
+                  await sync(action);
+                })
               }
               busy={busy}
               bundle={bundle}

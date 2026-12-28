@@ -20,7 +20,7 @@
     "pretest": "npm run build:ui",
     "desktop": "electron desktop/electron/main.mjs",
     "build:desktop": "npm run build:ui && node scripts/package-desktop.mjs",
-    "predesktop": "npm run build:ui",
+    "predesktop": "npm run build:ui && node scripts/build-sender.mjs",
     "test:desktop": "node scripts/check-desktop.mjs",
     "pretest:desktop": "npm run build:ui"
   },

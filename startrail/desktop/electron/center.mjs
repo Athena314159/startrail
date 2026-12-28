@@ -1,3 +1,4 @@
+import {createDispatch,nativeBridge} from './dispatch.mjs';
 import { createExecution } from './execution.mjs';
 import {
   clipboard,
@@ -46,7 +47,7 @@ function area(window, rect) {
   );
 }
 const instagram = 'Instagram';
-export function createCenter(win, origin, dir, openSkydive) {
+export function createCenter(win, origin, dir, openSkydive, readProject, sender, diagnostic=false) {
   const vault = new Vault(dir, safeStorage),
     gate = new LoginGate(dir);
   const rows = new Map(
@@ -406,9 +407,26 @@ export function createCenter(win, origin, dir, openSkydive) {
     // From this point a copy can have been sent even if the launcher fails.
     try { return await openSkydive(); } catch { return false; }
   }
+  const dispatch=createDispatch(execution,readProject,payload=>{
+    if(diagnostic && payload.startsWith('星迹单次只读调研')){
+      const ticket=execution.status().ticket;
+      return nativeBridge(sender,'星迹单次只读调研。仅在 Electron 星迹研究台「本轮结果」空框输入「星迹-'+ticket+' 受阻 联通测试」，不点导入，不访问其他应用、手机或网页，不授权、不付费，完成即停止。');
+    }
+    return nativeBridge(sender,payload);
+  },clipboard);
   const calls = {
+    async preflightMobile(){
+      if(process.platform!=='darwin')return 'missing';
+      const status=(await nativeBridge(sender,'preflight')).state;
+      return diagnostic?'test-'+status:status;
+    },
+    async sendMobile(project,ticket,confirmed){
+      if(process.platform!=='darwin' || !win.isFocused())return 'blocked';
+      return dispatch.send(project,ticket,confirmed);
+    },
+    matchShare:(ticket,title)=>dispatch.share(ticket,title),
     executionStatus: () => execution.status(),
-    releaseExecution: (ticket, attempt) => execution.release(ticket, attempt),
+    releaseExecution: (ticket, attempt) => !dispatch.isSending() && execution.release(ticket, attempt),
     async openMirror(){
       if(process.platform!=='darwin')return 'manual';
       const {shell}=await import('electron');

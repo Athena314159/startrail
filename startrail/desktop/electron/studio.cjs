@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const call = (action, ...args) => ipcRenderer.invoke('studio:' + action, ...args);
 contextBridge.exposeInMainWorld('startrail', {
+  ...(process.platform==='darwin'?{
+    preflightMobile:()=>call('preflightMobile'),
+    sendMobile:(project,ticket,confirmed)=>call('sendMobile',project,ticket,confirmed),
+    matchShare:(ticket,title)=>call('matchShare',ticket,title),
+  }:{}),
   executionStatus: () => call('executionStatus'),
   releaseExecution: (ticket, attempt) => call('releaseExecution',ticket,attempt),
   openMirror: () => call('openMirror'),
