@@ -939,3 +939,4 @@ pre,
     gap: 4px;
   }
 }
+.crumb .syncStatus{font-size:12px;white-space:nowrap;color:var(--muted);cursor:pointer}.crumb .syncStatus:hover{color:var(--accent)}

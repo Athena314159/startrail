@@ -114,6 +114,14 @@ export function windowsCodexRuntime(home, source, arch, temp, exists = existsSyn
   const root = source.SystemRoot || 'C:\\Windows';
   const appData = source.APPDATA || win32.join(home, 'AppData', 'Roaming');
   const dirs = new Set([
+    win32.join(
+      source.LOCALAPPDATA || win32.join(home, 'AppData', 'Local'),
+      'Programs',
+      'ChatGPT',
+      'resources',
+      'codex-cli',
+      'bin',
+    ),
     win32.join(home, '.local', 'bin'),
     win32.join(appData, 'npm'),
     ...(source.PATH || '').split(';').map((dir) => dir.trim().replace(/^"(.*)"$/, '$1')),
@@ -160,10 +168,11 @@ function localCodexRuntime(home) {
   if (process.platform === 'win32')
     return windowsCodexRuntime(home, process.env, process.arch, tmpdir());
   const tool = [
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+    '/Applications/ChatGPT.app/Contents/Resources/codex',
     join(home, '.npm-global/bin/codex'),
     '/opt/homebrew/bin/codex',
     '/usr/local/bin/codex',
-    '/Applications/ChatGPT.app/Contents/Resources/codex',
   ].find(existsSync);
   if (!tool) return {};
   // Only the installed CLI handles authentication. Never forward API keys or app tokens.

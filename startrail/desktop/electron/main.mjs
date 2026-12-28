@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { app, BrowserWindow, Menu, dialog, shell } from 'electron';
 import { existsSync, mkdirSync, cpSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { createRuntime } from '../../src/runtime.js';
+import { localFirst } from '../../src/server/local-first.js';
 import { openCloud } from '../../src/server/cloud.js';
 import { createApp } from '../../src/server/app.js';
 import { secure, createCenter } from './center.mjs';
@@ -47,8 +49,11 @@ async function start() {
     cpSync(resolve(import.meta.dirname, '../../library'), libraryDir, { recursive: true });
   const runtime = createRuntime({ cwd: state, dataDir: join(state, 'data') });
   if (cloudHost) {
-    runtime.cloud = openCloud(cloudHost, {
-      acceptance: process.env.STARTRAIL_ACCEPTANCE === '1',
+    const acceptance = process.env.STARTRAIL_ACCEPTANCE === '1';
+    runtime.cloud = localFirst(runtime.dataDir, openCloud(cloudHost, { acceptance }), {
+      name:
+        (acceptance ? 'acceptance-' : 'research-') +
+        createHash('sha256').update(cloudHost).digest('hex').slice(0, 16),
     });
     app.on('before-quit', () => runtime.cloud.close());
   }

@@ -8,7 +8,7 @@ const invalid = () => { throw Object.assign(new Error('团队记忆格式不正�
 // Share complete per-project snapshots. Replacing an older revision also retracts
 // any deleted signal when the original researcher restores a trend.
 export function exportMemory(db) {
-  const projects = db.projects.filter(p => !p.demo).map(p => {
+  const projects = db.projects.filter(p => !p.demo && !p.conflictCopy).map(p => {
     const signals = [];
     for (const t of p.trends) {
       const decision = t.state === '已移除' ? 'removed' : p.locked && t.state === '入选' ? 'approved' : null;

@@ -94,6 +94,7 @@ export function openCloud(host, { acceptance = false, connect } = {}) {
   }
   return {
     close: () => current?.stop(),
+    exchange:(base,changes)=>request('sync',{action:{base,changes}}),
     health: () => request('health'),
     workspace: (action, proposal) => request('studio', { action, proposal }),
     claim: (dir, { project, version, rev }) => {

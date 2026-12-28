@@ -170,7 +170,7 @@ function Assistant({
                 <small>
                   {planning
                     ? '正在分析检索方向与证据缺口…'
-                    : '按次使用 ChatGPT 登录额度，发送需求、反馈和同市场样本摘要。'}
+                    : '通过本机 Codex 使用 ChatGPT 登录额度，需联网。只发送研究需求、反馈及同市场样本摘要。'}
                 </small>
               </div>
             )}
@@ -323,6 +323,8 @@ function Assistant({
 }
 
 function App() {
+  const [connection,setConnection]=useState(null);
+  const [confirmSync,setConfirmSync]=useState(null);
   const [db, setDB] = useState(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -525,6 +527,23 @@ function App() {
   useEffect(() => {
     task(() => sync());
   }, []);
+  useEffect(()=>{
+    if(!db?.sync)return;
+    let closed=false;
+    async function check(){
+      try{
+        const s=await request('/api/studio/sync');
+        if(closed)return;
+        setConnection(s);
+        if(s.rev!==db.rev&&!inFlight.current&&!panel&&!planning&&!bundle&&!text&&!accounts.view){
+          const latest=await request('/api/studio?id='+(p?.id||''));
+          if(!closed&&!inFlight.current)setDB(prev=>prev.rev!==db.rev?prev:!prev.p?{...latest,p:null,plan:null,brief:''}:latest);
+        }
+      }catch{if(!closed)setConnection({mode:'offline',rev:db.rev})}
+    }
+    const timer=setInterval(check,2200);
+    return ()=>{closed=true;clearInterval(timer)};
+  },[db,p,panel,planning,bundle,text,accounts.view]);
   const inferred = infer(text);
   const options = { ...defaults, ...inferred, ...manual };
   options.extra = options.extra.filter((k) => k !== options.kind);
@@ -640,6 +659,8 @@ function App() {
         {error ? <Button onPress={() => execute()}>{error} · 重试</Button> : <Spinner />}
       </div>
     );
+  const link=connection?.rev>=db.rev?connection:db.sync;
+  const statusText=link?.conflicts?(confirmSync===link.rev?'确认保留全部副本':'同步冲突 · 保留两版'):link?.mode==='offline'?'已存本机 · 离线重连中':link?.mode==='capacity'?'本机已保存 · 同步超限':link?.mode==='incompatible'?'本机已保存 · 需更新服务':link?.mode==='connecting'?'本机可用 · 连接中':link?.count?'本机已保存 · 待同步':link?.rev!==db.rev?'有新版本 · 刷新':'已同步';
   const assistantVisible = !p || side || !!accounts.view;
   const name = panel?.name,
     t = panel?.item;
@@ -700,7 +721,14 @@ function App() {
       </nav>
       <main>
         <header className="crumb">
-          <strong>{db.cloud ? '星迹 · 云端' : '星迹'}</strong>
+          <strong>星迹</strong>
+          {link && <button className="syncStatus" title="研究先保存在本机。点击同步，冲突时将本机修改另存为副本。" disabled={busy} onClick={()=>task(async()=>{
+            if(link.conflicts&&confirmSync!==link.rev)return setConfirmSync(link.rev);
+            setConfirmSync(null);
+            const s=await request('/api/studio/sync',{resolve:!!link.conflicts,rev:link.rev});
+            setConnection(s);
+            if(s.rev!==db.rev)await sync(null,p?.id);
+          })}>{statusText}</button>}
           <ChevronRight />
           <Button size="sm" variant="ghost" onPress={() => show('projects')}>
             研究项目

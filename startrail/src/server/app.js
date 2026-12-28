@@ -120,6 +120,20 @@ export function createApp(runtime) {
       }
       const url = new URL(req.url, 'http://127.0.0.1');
       const { pathname } = url;
+      if(runtime.cloud?.status){
+        if(pathname==='/api/studio/sync'){
+          if(req.method==='POST'&&req.headers['content-type']==='application/json'){
+            const {resolve,rev}=await readBody(req,100);
+            if(resolve===true)runtime.cloud.resolve(rev);
+            void runtime.cloud.sync();
+          } else if(req.method!=='GET')return json(res,405,{error:'需要 JSON'});
+          return json(res,200,runtime.cloud.status());
+        }
+        // Never expose legacy model, settings, or paid search routes to the local-first app.
+        if(!['/','/index.html','/studio.js','/studio.css','/api/studio'].includes(pathname) &&
+            !/^\/(?:api\/studio|frames|covers)\//.test(pathname))
+            return json(res,404,{error:'此版本仅开放研究工作台'});
+      }
       const match=pathname.match(/^\/covers\/([0-9a-f-]{36})\/(T-\d{3,})$/);
       if(runtime.localOrigin && match){
         const file=path.join(runtime.dataDir,match[1]+'-'+match[2]+'.cover');

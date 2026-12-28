@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { exchange } from '../src/core/sync.js';
 import { applyStudio } from '../src/core/studio.js';
 
 function reject(message, status = 422) {
@@ -23,7 +24,7 @@ export function openWorkspace(file) {
         protocol: 1,
       };
     if (
-      !['studio', 'publish'].includes(op) ||
+      !['studio', 'publish', 'sync'].includes(op) ||
       !action ||
       typeof action !== 'object' ||
       Array.isArray(action)
@@ -38,6 +39,7 @@ export function openWorkspace(file) {
         rev !== db.rev ||
         !p?.locked ||
         p.demo ||
+        p.conflictCopy ||
         !Number.isInteger(version) ||
         version !== p.versions.length - 1 ||
         !p.versions[version]
@@ -49,7 +51,7 @@ export function openWorkspace(file) {
         reject('此版本已由另一台设备接手，请在原设备核对飞书交付。', 409);
       return { ok: true };
     }
-    const result = applyStudio(db, action, proposal);
+    const result = op === 'sync' ? exchange(db, action) : applyStudio(db, action, proposal);
     if (db.rev !== previous) {
       const state = JSON.stringify(db);
       if (Buffer.byteLength(state) > 96 * 1024 * 1024)
